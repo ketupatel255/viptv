@@ -351,7 +351,12 @@ class MainActivity : AppCompatActivity() {
 
         // Focus the category or channel list
         binding.rvCategoryTabs.postDelayed({
-            binding.rvCategoryTabs.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+            val vh = binding.rvCategoryTabs.findViewHolderForAdapterPosition(0)
+            if (vh != null) {
+                vh.itemView.requestFocus()
+            } else {
+                binding.rvCategoryTabs.requestFocus()
+            }
         }, 150)
     }
 

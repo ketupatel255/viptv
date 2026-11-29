@@ -16,6 +16,18 @@ class CategoryTabAdapter(
     private val onCategoryFocusedOrSelected: (CategoryItem) -> Unit
 ) : RecyclerView.Adapter<CategoryTabAdapter.CategoryViewHolder>() {
 
+    private var attachedRecyclerView: RecyclerView? = null
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        attachedRecyclerView = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        attachedRecyclerView = null
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CategoryViewHolder {
         val binding = ItemCategoryVerticalBinding.inflate(
             LayoutInflater.from(parent.context),
@@ -33,7 +45,9 @@ class CategoryTabAdapter(
 
     fun updateCategories(newCategories: List<CategoryItem>) {
         this.categories = newCategories
-        notifyDataSetChanged()
+        attachedRecyclerView?.post {
+            notifyDataSetChanged()
+        } ?: notifyDataSetChanged()
     }
 
     fun setSelectedCategory(categoryName: String) {
@@ -41,8 +55,12 @@ class CategoryTabAdapter(
         if (index != -1 && index != selectedIndex) {
             val oldIndex = selectedIndex
             selectedIndex = index
-            notifyItemChanged(oldIndex)
-            notifyItemChanged(selectedIndex)
+            attachedRecyclerView?.post {
+                if (attachedRecyclerView?.isComputingLayout == false) {
+                    notifyItemChanged(oldIndex)
+                    notifyItemChanged(selectedIndex)
+                }
+            }
         }
     }
 
@@ -55,11 +73,14 @@ class CategoryTabAdapter(
         init {
             binding.root.setOnClickListener {
                 val position = bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) {
+                if (position != RecyclerView.NO_POSITION && position != selectedIndex) {
                     val old = selectedIndex
                     selectedIndex = position
-                    notifyItemChanged(old)
-                    notifyItemChanged(selectedIndex)
+
+                    val rv = attachedRecyclerView
+                    rv?.findViewHolderForAdapterPosition(old)?.itemView?.isSelected = false
+                    binding.root.isSelected = true
+
                     onCategoryFocusedOrSelected(categories[position])
                 }
             }
@@ -67,11 +88,14 @@ class CategoryTabAdapter(
             binding.root.setOnFocusChangeListener { view, hasFocus ->
                 if (hasFocus) {
                     val position = bindingAdapterPosition
-                    if (position != RecyclerView.NO_POSITION) {
+                    if (position != RecyclerView.NO_POSITION && position != selectedIndex) {
                         val old = selectedIndex
                         selectedIndex = position
-                        notifyItemChanged(old)
-                        notifyItemChanged(selectedIndex)
+
+                        val rv = attachedRecyclerView
+                        rv?.findViewHolderForAdapterPosition(old)?.itemView?.isSelected = false
+                        view.isSelected = true
+
                         onCategoryFocusedOrSelected(categories[position])
                     }
                     view.animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start()
