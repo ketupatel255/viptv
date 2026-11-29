@@ -238,24 +238,24 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="[OK] Quick Guide  |  [BACK] Last CH"
+                    android:text="[OK] Channel Guide  |  [BACK] Exit / Recall"
                     android:textColor="@color/stb_text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 6. Left Sliding Quick Guide Drawer (OSD Sidebar) -->
+    <!-- 6. Left Sliding Quick Guide Drawer (2-Column STB Category & Channels) -->
     <LinearLayout
         android:id="@+id/llQuickGuideDrawer"
-        android:layout_width="400dp"
+        android:layout_width="540dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="#F0090D1C"
+        android:background="#F2090D1C"
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="18dp"
         android:paddingTop="20dp"
         android:paddingBottom="14dp"
         android:visibility="gone">
@@ -274,40 +274,183 @@
                 android:src="@drawable/logo_viptv" />
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
-                android:text="VIPTV Quick Guide"
+                android:layout_weight="1"
+                android:text="VIPTV Channel Guide"
                 android:textColor="@color/stb_gold"
                 android:textSize="20sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvTotalChannelsBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_badge"
+                android:text="78 CH"
+                android:textColor="@color/stb_cyan"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Category Horizontal Tabs -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvCategoryTabs"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:orientation="horizontal" />
-
-        <!-- Channel List -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvQuickChannels"
+        <!-- 2-Column Body: Categories on Left, Channels on Right -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:scrollbars="vertical" />
+            android:orientation="horizontal">
 
-        <!-- Footer Help -->
+            <!-- Left Column: Categories -->
+            <LinearLayout
+                android:layout_width="190dp"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:layout_marginStart="6dp"
+                    android:text="CATEGORIES"
+                    android:textColor="@color/stb_text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvCategoryTabs"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scrollbars="vertical" />
+            </LinearLayout>
+
+            <!-- Column Divider -->
+            <View
+                android:layout_width="1.5dp"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="8dp"
+                android:background="#25324D" />
+
+            <!-- Right Column: Channels in selected Category -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvActiveCategoryTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:layout_marginStart="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="CHANNELS"
+                    android:textColor="@color/stb_gold"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvQuickChannels"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scrollbars="vertical" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Footer Remote Hints -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:gravity="center"
-            android:text="[OK] Tune Channel  |  [Long OK] Favorite  |  [BACK] Close"
+            android:text="[◄ / ►] Switch Column  |  [OK] Tune  |  [BACK] Close"
             android:textColor="@color/stb_text_secondary"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <!-- 7. STB Exit Confirmation Dialog Modal Overlay -->
+    <FrameLayout
+        android:id="@+id/flExitDialogOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D9000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="460dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_exit_dialog"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageView
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:src="@drawable/logo_viptv" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Exit VIPTV?"
+                android:textColor="@color/stb_gold"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Do you want to exit live TV and quit the app?"
+                android:textColor="@color/stb_text_secondary"
+                android:textSize="15sp" />
+
+            <!-- Action Buttons Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="26dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <!-- NO / CANCEL (Default Focus) -->
+                <Button
+                    android:id="@+id/btnExitNo"
+                    android:layout_width="170dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:text="NO (Keep Watching)"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <!-- YES / EXIT -->
+                <Button
+                    android:id="@+id/btnExitYes"
+                    android:layout_width="140dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:text="YES (Exit)"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+        </LinearLayout>
+    </FrameLayout>
 
 </FrameLayout>

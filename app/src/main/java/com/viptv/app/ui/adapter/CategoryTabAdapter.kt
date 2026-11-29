@@ -3,16 +3,21 @@ package com.viptv.app.ui.adapter
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import com.viptv.app.databinding.ItemCategoryTabBinding
+import com.viptv.app.databinding.ItemCategoryVerticalBinding
+
+data class CategoryItem(
+    val name: String,
+    val count: Int
+)
 
 class CategoryTabAdapter(
-    private val categories: List<String>,
+    private var categories: List<CategoryItem>,
     private var selectedIndex: Int = 0,
-    private val onCategorySelected: (String) -> Unit
+    private val onCategoryFocusedOrSelected: (CategoryItem) -> Unit
 ) : RecyclerView.Adapter<CategoryTabAdapter.CategoryViewHolder>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CategoryViewHolder {
-        val binding = ItemCategoryTabBinding.inflate(
+        val binding = ItemCategoryVerticalBinding.inflate(
             LayoutInflater.from(parent.context),
             parent,
             false
@@ -26,8 +31,13 @@ class CategoryTabAdapter(
 
     override fun getItemCount(): Int = categories.size
 
-    fun setSelectedCategory(category: String) {
-        val index = categories.indexOf(category)
+    fun updateCategories(newCategories: List<CategoryItem>) {
+        this.categories = newCategories
+        notifyDataSetChanged()
+    }
+
+    fun setSelectedCategory(categoryName: String) {
+        val index = categories.indexOfFirst { it.name.equals(categoryName, ignoreCase = true) }
         if (index != -1 && index != selectedIndex) {
             val oldIndex = selectedIndex
             selectedIndex = index
@@ -36,8 +46,10 @@ class CategoryTabAdapter(
         }
     }
 
+    fun getSelectedIndex(): Int = selectedIndex
+
     inner class CategoryViewHolder(
-        private val binding: ItemCategoryTabBinding
+        private val binding: ItemCategoryVerticalBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
         init {
@@ -48,22 +60,31 @@ class CategoryTabAdapter(
                     selectedIndex = position
                     notifyItemChanged(old)
                     notifyItemChanged(selectedIndex)
-                    onCategorySelected(categories[position])
+                    onCategoryFocusedOrSelected(categories[position])
                 }
             }
 
             binding.root.setOnFocusChangeListener { view, hasFocus ->
                 if (hasFocus) {
-                    view.animate().scaleX(1.08f).scaleY(1.08f).setDuration(100).start()
+                    val position = bindingAdapterPosition
+                    if (position != RecyclerView.NO_POSITION) {
+                        val old = selectedIndex
+                        selectedIndex = position
+                        notifyItemChanged(old)
+                        notifyItemChanged(selectedIndex)
+                        onCategoryFocusedOrSelected(categories[position])
+                    }
+                    view.animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start()
                 } else {
                     view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(100).start()
                 }
             }
         }
 
-        fun bind(category: String, isSelected: Boolean) {
-            binding.tvCategoryName.text = category
-            binding.tvCategoryName.isSelected = isSelected
+        fun bind(category: CategoryItem, isSelected: Boolean) {
+            binding.tvCategoryTitle.text = category.name
+            binding.tvCategoryCount.text = category.count.toString()
+            binding.root.isSelected = isSelected
         }
     }
 }
