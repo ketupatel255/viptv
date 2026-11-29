@@ -23,9 +23,13 @@ import com.viptv.app.player.TVPlayerManager
 import com.viptv.app.ui.adapter.CategoryItem
 import com.viptv.app.ui.adapter.CategoryTabAdapter
 import com.viptv.app.ui.adapter.QuickChannelAdapter
+import com.viptv.app.update.OTAUpdateManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Calendar
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -55,6 +59,9 @@ class MainActivity : AppCompatActivity() {
     private var isDrawerOpen = false
     private var isExitDialogShown = false
     private var isSettingsDialogShown = false
+    private var isUpdateDialogShown = false
+    private lateinit var updateManager: OTAUpdateManager
+    private var activeUpdateInfo: OTAUpdateManager.UpdateInfo? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,12 +76,22 @@ class MainActivity : AppCompatActivity() {
         initPlayer()
         initExitDialog()
         initSettingsDialog()
+        initUpdateDialog()
         setupBackPressHandler()
         observeData()
 
         // Initialize repository data (loads assets/tv.m3u & syncs remote)
         lifecycleScope.launch {
             repository.initializeChannels()
+        }
+
+        // Automatic OTA Update Check on Startup (checks GitHub repository)
+        lifecycleScope.launch {
+            delay(2500L)
+            val update = updateManager.checkForUpdate()
+            if (update != null && !isFinishing) {
+                showUpdateDialog(update)
+            }
         }
     }
 
@@ -178,6 +195,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleBackAction() {
+        if (isUpdateDialogShown) {
+            if (activeUpdateInfo?.mandatory != true) {
+                hideUpdateDialog()
+            }
+            return
+        }
         if (isExitDialogShown) {
             hideExitDialog()
             return
@@ -278,7 +301,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 4. Close Settings button
+        // 4. Check for System OTA Update
+        binding.btnSettingCheckUpdate.setOnClickListener {
+            binding.btnSettingCheckUpdate.text = "Checking..."
+            binding.btnSettingCheckUpdate.isEnabled = false
+            lifecycleScope.launch {
+                val update = updateManager.checkForUpdate()
+                binding.btnSettingCheckUpdate.isEnabled = true
+                binding.btnSettingCheckUpdate.text = "⚡ Check Update"
+                if (update != null) {
+                    hideSettingsDialog()
+                    showUpdateDialog(update)
+                } else {
+                    val (vName, _) = updateManager.getCurrentAppVersion()
+                    Toast.makeText(this@MainActivity, "VIPTV is up to date (v$vName)", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        // 5. Close Settings button
         binding.btnSettingClose.setOnClickListener {
             hideSettingsDialog()
         }
@@ -293,11 +334,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnSettingAutoBoot.setTextColor(getColor(if (bootEnabled) R.color.stb_cyan else R.color.stb_text_secondary))
 
         binding.btnSettingSyncPlaylist.text = "🔄 Sync Now"
+        binding.btnSettingCheckUpdate.text = "⚡ Check Update"
     }
 
     private fun showSettingsDialog() {
         if (isDrawerOpen) closeQuickGuide()
         if (isExitDialogShown) hideExitDialog()
+        if (isUpdateDialogShown) hideUpdateDialog()
 
         isSettingsDialogShown = true
         updateSettingsUI()
@@ -321,6 +364,86 @@ class MainActivity : AppCompatActivity() {
                 binding.flSettingsOverlay.visibility = View.GONE
             }
             .start()
+    }
+
+    // --- STB OTA Update Dialog ---
+    private fun initUpdateDialog() {
+        updateManager = OTAUpdateManager(this)
+
+        binding.btnUpdateLater.setOnClickListener {
+            hideUpdateDialog()
+        }
+
+        binding.btnUpdateNow.setOnClickListener {
+            val update = activeUpdateInfo ?: return@setOnClickListener
+            startApkDownload(update)
+        }
+    }
+
+    private fun showUpdateDialog(update: OTAUpdateManager.UpdateInfo) {
+        if (isDrawerOpen) closeQuickGuide()
+        if (isExitDialogShown) hideExitDialog()
+        if (isSettingsDialogShown) hideSettingsDialog()
+
+        activeUpdateInfo = update
+        isUpdateDialogShown = true
+
+        binding.tvUpdateVersionBadge.text = "v${update.currentVersionName} ➔ v${update.versionName} Available"
+        binding.tvUpdateChangelog.text = update.releaseNotes
+
+        binding.llUpdateProgress.visibility = View.GONE
+        binding.llUpdateButtons.visibility = View.VISIBLE
+        binding.btnUpdateNow.isEnabled = true
+        binding.btnUpdateNow.text = "⚡ Update Now"
+        binding.btnUpdateLater.visibility = if (update.mandatory) View.GONE else View.VISIBLE
+
+        binding.flUpdateDialogOverlay.apply {
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate().alpha(1f).setDuration(160).start()
+        }
+        binding.btnUpdateNow.postDelayed({
+            binding.btnUpdateNow.requestFocus()
+        }, 100)
+    }
+
+    private fun hideUpdateDialog() {
+        if (!isUpdateDialogShown) return
+        isUpdateDialogShown = false
+        binding.flUpdateDialogOverlay.animate()
+            .alpha(0f)
+            .setDuration(140)
+            .withEndAction {
+                binding.flUpdateDialogOverlay.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun startApkDownload(update: OTAUpdateManager.UpdateInfo) {
+        binding.btnUpdateNow.isEnabled = false
+        binding.btnUpdateLater.isEnabled = false
+        binding.llUpdateProgress.visibility = View.VISIBLE
+        binding.pbUpdateDownload.progress = 0
+        binding.tvUpdateProgressStatus.text = "Connecting to GitHub..."
+
+        lifecycleScope.launch {
+            val downloadedFile = updateManager.downloadUpdate(
+                apkUrl = update.apkUrl,
+                onProgress = { percent, downloadedMB, totalMB ->
+                    binding.pbUpdateDownload.progress = percent
+                    binding.tvUpdateProgressStatus.text = "Downloading: $percent% (${String.format(Locale.US, "%.1f", downloadedMB)} MB / ${String.format(Locale.US, "%.1f", totalMB)} MB)"
+                }
+            )
+
+            if (downloadedFile != null && downloadedFile.exists()) {
+                binding.tvUpdateProgressStatus.text = "Download complete! Opening system installer..."
+                updateManager.installApk(downloadedFile)
+            } else {
+                binding.btnUpdateNow.isEnabled = true
+                binding.btnUpdateLater.isEnabled = true
+                binding.tvUpdateProgressStatus.text = "Download failed. Please check network and retry."
+            }
+        }
     }
 
     private fun observeData() {
@@ -586,6 +709,11 @@ class MainActivity : AppCompatActivity() {
 
             // 2. If Settings Dialog is open:
             if (isSettingsDialogShown) {
+                return super.dispatchKeyEvent(event)
+            }
+
+            // 2b. If Update Dialog is open:
+            if (isUpdateDialogShown) {
                 return super.dispatchKeyEvent(event)
             }
 

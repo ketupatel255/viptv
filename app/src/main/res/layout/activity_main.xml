@@ -667,6 +667,36 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <!-- Option 4: Check for OTA Updates -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="System OTA Update"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnSettingCheckUpdate"
+                    android:layout_width="150dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_settings_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="⚡ Check Update"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_cyan"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <!-- Close Settings Button -->
             <Button
                 android:id="@+id/btnSettingClose"
@@ -761,6 +791,173 @@
                     android:text="YES (Exit)"
                     android:textAllCaps="false"
                     android:textColor="@color/stb_text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- 7. STB OTA Update Modal Dialog Overlay -->
+    <FrameLayout
+        android:id="@+id/flUpdateDialogOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D9000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="560dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_settings_card"
+            android:orientation="vertical">
+
+            <!-- Title Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:src="@drawable/logo_viptv" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="VIPTV System Update"
+                        android:textColor="@color/stb_cyan"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvUpdateVersionBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="v1.0.0 ➔ v1.0.1 Available"
+                        android:textColor="@color/stb_accent_blue"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_badge"
+                    android:text="OTA"
+                    android:textColor="@color/stb_cyan"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="14dp"
+                android:background="#2E3B55" />
+
+            <!-- Release Notes Box -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="WHAT'S NEW IN THIS VERSION:"
+                android:textColor="@color/stb_text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="100dp"
+                android:layout_marginTop="6dp"
+                android:background="#162035"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tvUpdateChangelog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="3dp"
+                    android:text="• Enhanced streaming stability\n• Fixed playback bugs"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="13sp" />
+            </ScrollView>
+
+            <!-- Download Progress View (Shown when downloading) -->
+            <LinearLayout
+                android:id="@+id/llUpdateProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:id="@+id/pbUpdateDownload"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="8dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/bg_progress_bar" />
+
+                <TextView
+                    android:id="@+id/tvUpdateProgressStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Downloading update: 0% (0.0 MB / 0.0 MB)"
+                    android:textColor="@color/stb_cyan"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Action Buttons Row -->
+            <LinearLayout
+                android:id="@+id/llUpdateButtons"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:gravity="end"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnUpdateLater"
+                    android:layout_width="140dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="Later"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_text_secondary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnUpdateNow"
+                    android:layout_width="180dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="⚡ Update Now"
+                    android:textAllCaps="false"
+                    android:textColor="@color/white"
                     android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
