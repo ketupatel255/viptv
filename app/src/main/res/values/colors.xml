@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    
+    <!-- VIPTV Theme Colors -->
+    <color name="stb_bg_dark">#090D1A</color>
+    <color name="stb_surface">#121829</color>
+    <color name="stb_surface_overlay">#E60F172A</color>
+    <color name="stb_surface_transparent">#B30A0E1A</color>
+    
+    <!-- Accent Colors -->
+    <color name="stb_gold">#FFD700</color>
+    <color name="stb_gold_dark">#C5A000</color>
+    <color name="stb_cyan">#00E5FF</color>
+    <color name="stb_neon_blue">#2979FF</color>
+    <color name="stb_live_red">#FF1744</color>
+    
+    <!-- Focus & Selection (Critical for TV D-Pad navigation!) -->
+    <color name="stb_focus_highlight">#3300E5FF</color>
+    <color name="stb_focus_border">#00E5FF</color>
+    <color name="stb_focus_gold_border">#FFD700</color>
+    
+    <!-- Text Colors -->
+    <color name="stb_text_primary">#F8FAFC</color>
+    <color name="stb_text_secondary">#94A3B8</color>
+    <color name="stb_text_muted">#64748B</color>
+</resources>

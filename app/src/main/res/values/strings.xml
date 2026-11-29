@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">VIPTV</string>
+    <string name="channel_guide">Quick Guide</string>
+    <string name="category_all">All Channels</string>
+    <string name="category_favorites">Favorites</string>
+    <string name="channel_number_format">CH %03d</string>
+    <string name="loading_stream">Buffering stream…</string>
+    <string name="stream_error">Channel unavailable. Retrying…</string>
+    <string name="press_back_again_to_exit">Press BACK again to exit VIPTV</string>
+    <string name="no_channels_found">No channels available. Checking updates…</string>
+</resources>
