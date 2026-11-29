@@ -2,9 +2,6 @@
 #EXTINF:-1 tvg-id="10541" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1323303185Frame_207.webp" group-title="News", DD News
 https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/0811cd8c37ca4c409d5385a6cd2fa18b/index.m3u8
 
-#EXTINF:-1 tvg-id="14854" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1483991994india_tv.webp" group-title="News", India TV News
-https://vg-indiatvlive.akamaized.net/ptnr-waves/title-IndiaTV_MI_Waves/vglive-sk-394591/playlist.m3u8
-
 #EXTINF:-1 tvg-id="14582" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/225805045cropped-ZEE_NEWS_LOGO_NEW_CMYK.webp" group-title="News", Zee News
 https://dt3lrqnyx3dks.cloudfront.net/index.m3u8
 
@@ -38,9 +35,6 @@ https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/a5ee7c4e7a2a4b15a22a3bcf523b9776/in
 #EXTINF:-1 tvg-id="10593" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/192194567NDTV_INDIA.webp" group-title="News", NDTV INDIA
 https://backupndtvindiaelemarchana.akamaized.net/hls/live/2004134/ndtvindia/master_1.m3u8
 
-#EXTINF:-1 tvg-id="10554" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1862093768NEWS24_THINK_FIRST.webp" group-title="News", NEWS 24 THINK FIRST
-https://bagnetwork.digivive.com/hlslive/Admin/px09241091/live/News24liveB/master_1.m3u8
-
 #EXTINF:-1 tvg-id="10552" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1518387989NEWS_NATION.webp" group-title="News", NEWS NATION
 https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/6cd2f649739a45ca9de1daf81cc7d0f2/index.m3u8
 
@@ -56,9 +50,6 @@ https://d2lk5u59tns74c.cloudfront.net/out/v1/7e8b490d6b9c4013a3e3e874aa352212/in
 #EXTINF:-1 tvg-id="10551" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/332387229REPUBLIC_TV.webp" group-title="News", R Republic
 https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/2e31d831f08640ff92f65003bdc89991/index.m3u8
 
-#EXTINF:-1 tvg-id="10595" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/896613924Tv9_bharatvarsha.webp" group-title="News", TV9 BHARATVARSH
-https://vg-tv9live.akamaized.net/ptnr-dd_free_dish/title-TV9_Bharatvarsh_DD/vglive-sk-501555/playlist.m3u8
-
 #EXTINF:-1 tvg-id="10648" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1782238670ABZY_DHAKAD.webp" group-title="Entertainment", ABZY DHAKAD
 https://d2lk5u59tns74c.cloudfront.net/out/v1/4fe6ab07a13543d6bdb2ec63b3e2df44/index.m3u8
 
@@ -68,29 +59,14 @@ https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/db8d4eca72d64748a00d0631debf542d/in
 #EXTINF:-1 tvg-id="10543" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1799055944B4U_BHOJPURI.webp" group-title="Entertainment", B4U Bhojpuri
 https://cdnb4u.wiseplayout.com/B4U_Bhojpuri/master.m3u8
 
-#EXTINF:-1 tvg-id="10544" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/64260670Frame_1597877910.webp" group-title="Entertainment", B4U KADAK
-https://cdnb4u.wiseplayout.com/B4U_Kadak/master.m3u8
-
-#EXTINF:-1 tvg-id="10548" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1777577447Frame_1597877909.webp" group-title="Entertainment", B4U Movies
-https://cdnb4u.wiseplayout.com/B4U_Movies/master.m3u8
-
-#EXTINF:-1 tvg-id="10598" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/888970933Dabangg_Logo_-_1920x1080.webp" group-title="Entertainment", DABANNG
-https://sablive-ddpb.akamaized.net/dabangg/playlist.m3u8
-
 #EXTINF:-1 tvg-id="10542" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1372479421Frame_1597877905.webp" group-title="Entertainment", DD Bharati
 https://d2lk5u59tns74c.cloudfront.net/out/v1/67cec794d8b14f9ba21f73924ac65797/index.m3u8
 
 #EXTINF:-1 tvg-id="10574" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/2101175623577172936ImportedPhoto_1728501517286.webp" group-title="Entertainment", DD National HD
 https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/40492a64c1db4a1385ba1a397d357d3a/index.m3u8
 
-#EXTINF:-1 tvg-id="10596" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/659096870E_24.webp" group-title="Entertainment", E24
-https://bagnetwork.digivive.com/hlslive/Admin/px09241091/live/E24LiveB/master_1.m3u8
-
 #EXTINF:-1 tvg-id="10932" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/179172006Gangaur_webp.webp" group-title="Entertainment", Gangaur
 https://pbgangaur.wiseplayout.com/Gangaur/master.m3u8
-
-#EXTINF:-1 tvg-id="10649" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1063894804Maiboli_Logo_-_1920x1080.webp" group-title="Entertainment", MAIBOLI
-https://sablive-ddpb.akamaized.net/maiboli/playlist.m3u8
 
 #EXTINF:-1 tvg-id="10553" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1082937311814700969PITAARA-MOVIES.webp" group-title="Entertainment", PITAARA MOVIES
 https://d2lk5u59tns74c.cloudfront.net/out/v1/500a6b45f5ae41dda445d912b59eaa09/index.m3u8
@@ -115,12 +91,6 @@ https://wiselp.wiseplayout.com/9XM/master.m3u8
 
 #EXTINF:-1 tvg-id="10607" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/107294214421349077939X_TASHAN.webp" group-title="Music", 9X TASHAN
 https://wiselp.wiseplayout.com/9X_Tashan/master.m3u8
-
-#EXTINF:-1 tvg-id="10545" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/269746116Frame_1597877911.webp" group-title="Music", B4U Music
-https://cdnb4u.wiseplayout.com/B4U_Music/master.m3u8
-
-#EXTINF:-1 tvg-id="10651" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1546759719Mastiii_Logo_-_1920x1080.webp" group-title="Music", MASTI
-https://sablive-ddpb.akamaized.net/mastii/playlist.m3u8
 
 #EXTINF:-1 tvg-id="10550" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1874629704DIVYA.webp" group-title="Spiritual", DIVYA
 https://d2lk5u59tns74c.cloudfront.net/out/v1/40f46fa036df45ee9d28b6eda42eb27c/index.m3u8
@@ -232,3 +202,42 @@ https://d2lk5u59tns74c.cloudfront.net/out/v1/8b75afc6576f450e8f554b6c877681d2/in
 
 #EXTINF:-1 tvg-id="10559" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1113622373DD_KASHIR.webp" group-title="Regional Channels", DD KASHIR
 https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/8a59a828e80c49d0958925950cec0204/index.m3u8
+
+#EXTINF:-1 tvg-id="1132" tvg-name="Star Plus HD" tvg-logo="http://jiotv.catchup.cdn.jio.com/dare_images/images/Star_Plus_HD.png" group-title="Entertainment", Star Plus HD
+#KODIPROP:inputstream.adaptive.license_type=clearkey
+#KODIPROP:inputstream.adaptive.license_key=https://alex4528.site/jtv/license?id=1132
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0
+https://alex4528.site/jtv/manifest.mpd?id=1132
+
+#EXTINF:-1 tvg-id="10001" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Republic_Bharat_Logo.svg/512px-Republic_Bharat_Logo.svg.png" group-title="News", Republic Bharat
+https://linear-108.frequency.stream/mt/studio/108/hls/master/playlist.m3u8
+
+#EXTINF:-1 tvg-id="10002" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/2/29/Republic_TV_logo.svg/512px-Republic_TV_logo.svg.png" group-title="News", Republic TV
+https://linear-107.frequency.stream/mt/studio/107/hls/master/playlist.m3u8
+
+#EXTINF:-1 tvg-id="10003" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1862093768NEWS24_THINK_FIRST.webp" group-title="News", NEWS 24 LIVE
+https://stream.ottlive.co.in/news24/index.m3u8
+
+#EXTINF:-1 tvg-id="10004" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/9XM_logo.svg/512px-9XM_logo.svg.png" group-title="Music", 9XM Music
+https://wiselp.wiseplayout.com/9XM/master.m3u8
+
+#EXTINF:-1 tvg-id="10005" tvg-logo="https://upload.wikimedia.org/wikipedia/en/thumb/5/53/Dangal_2.png/512px-Dangal_2.png" group-title="Entertainment", Dangal 2
+https://live-dangal2.akamaized.net/liveabr/playlist.m3u8
+
+#EXTINF:-1 tvg-id="10006" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Mastiii_logo.png/512px-Mastiii_logo.png" group-title="Music", Mastiii Music
+https://mumbai-edge.smartplaytv.in/MastiMusic/index.m3u8
+
+#EXTINF:-1 tvg-id="10007" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/4c/B4U_Bhojpuri_logo.svg/512px-B4U_Bhojpuri_logo.svg.png" group-title="Entertainment", B4U Bhojpuri
+https://cdnb4u.wiseplayout.com/B4U_Bhojpuri/master.m3u8
+
+#EXTINF:-1 tvg-id="10008" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/Aastha_TV_logo.svg/512px-Aastha_TV_logo.svg.png" group-title="Devotional", Aastha TV HD
+https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/c0a91ce585024dc9ac69786ea4e6ebd4/index.m3u8
+
+#EXTINF:-1 tvg-id="10009" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/Aastha_TV_logo.svg/512px-Aastha_TV_logo.svg.png" group-title="Devotional", Aastha Bhajan
+https://d2lk5u59tns74c.cloudfront.net/out/v1/218f9e64bdce42369500e93cff50572f/index.m3u8
+
+#EXTINF:-1 tvg-id="10010" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/Aastha_TV_logo.svg/512px-Aastha_TV_logo.svg.png" group-title="Devotional", Aastha Gujarati
+https://d2lk5u59tns74c.cloudfront.net/out/v1/f5846689505a485a8d4d4c424009c1b3/index.m3u8
+
+#EXTINF:-1 tvg-id="10011" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/b/b3/DW_Logo_2012.svg/512px-DW_Logo_2012.svg.png" group-title="International", DW English News
+https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8

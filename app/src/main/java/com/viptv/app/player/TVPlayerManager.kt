@@ -11,7 +11,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -28,13 +28,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
 class TVPlayerManager(private val context: Context) {
 
     companion object {
         private const val TAG = "TVPlayerManager"
-        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
     }
 
     private var exoPlayer: ExoPlayer? = null
@@ -43,6 +46,14 @@ class TVPlayerManager(private val context: Context) {
     private var retryJob: Job? = null
     private var retryCount = 0
     private val maxRetries = 3
+
+    // Shared OkHttpClient with connection pooling to eliminate TLS handshake latency across channels
+    private val sharedHttpClient = OkHttpClient.Builder()
+        .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
 
     // Player state observables for UI
     private val _playbackState = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
@@ -69,24 +80,21 @@ class TVPlayerManager(private val context: Context) {
     fun initializePlayer(playerView: PlayerView) {
         if (exoPlayer != null) return
 
-        // Fast-zap LoadControl: Minimal buffer for instant start
+        // Ultra-Fast Zap LoadControl (DTH/CATV feel): 250ms playback start!
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 2500,
-                /* maxBufferMs = */ 8000,
-                /* bufferForPlaybackMs = */ 800,
-                /* bufferForPlaybackAfterRebufferMs = */ 1500
+                /* minBufferMs = */ 1500,
+                /* maxBufferMs = */ 5000,
+                /* bufferForPlaybackMs = */ 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 500
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)
             .setUserAgent(DEFAULT_USER_AGENT)
-            .setConnectTimeoutMs(8000)
-            .setReadTimeoutMs(8000)
-            .setAllowCrossProtocolRedirects(true)
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         exoPlayer = ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -98,7 +106,7 @@ class TVPlayerManager(private val context: Context) {
             }
 
         playerView.player = exoPlayer
-        playerView.useController = false // Custom STB OSD controls are used instead
+        playerView.useController = false
     }
 
     private val playerListener = object : Player.Listener {
@@ -113,7 +121,6 @@ class TVPlayerManager(private val context: Context) {
                     retryJob?.cancel()
                 }
                 Player.STATE_ENDED -> {
-                    // Live streams should not end; auto-reconnect if ended
                     reconnect()
                 }
                 Player.STATE_IDLE -> {
@@ -170,16 +177,13 @@ class TVPlayerManager(private val context: Context) {
         val player = exoPlayer ?: return
 
         _playbackState.value = PlaybackState.Buffering
-        _videoInfo.value = VideoInfo() // reset stream badge info
+        _videoInfo.value = VideoInfo()
 
         val streamUri = Uri.parse(channel.streamUrl)
         val userAgent = channel.userAgent ?: DEFAULT_USER_AGENT
 
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)
             .setUserAgent(userAgent)
-            .setConnectTimeoutMs(8000)
-            .setReadTimeoutMs(8000)
-            .setAllowCrossProtocolRedirects(true)
 
         val mediaSource: MediaSource = if (channel.streamUrl.contains(".m3u8", ignoreCase = true)) {
             HlsMediaSource.Factory(dataSourceFactory)
@@ -190,7 +194,7 @@ class TVPlayerManager(private val context: Context) {
                 .createMediaSource(MediaItem.fromUri(streamUri))
         }
 
-        // Direct fast-zap preparation without rebuilding player
+        // Fast zap without rebuilding player instance
         player.setMediaSource(mediaSource, /* resetPosition = */ true)
         player.prepare()
         player.play()
@@ -202,12 +206,12 @@ class TVPlayerManager(private val context: Context) {
             _playbackState.value = PlaybackState.Error(message, isRetrying = true)
             retryJob?.cancel()
             retryJob = scope.launch {
-                delay(2000L * retryCount) // progressive retry: 2s, 4s, 6s
+                delay(1500L * retryCount)
                 Log.d(TAG, "Retrying channel ${currentChannel?.name} (Attempt $retryCount/$maxRetries)...")
                 currentChannel?.let { playChannel(it) }
             }
         } else {
-            _playbackState.value = PlaybackState.Error("Channel signal lost. Try another channel.", isRetrying = false)
+            _playbackState.value = PlaybackState.Error("Signal lost. Press ▲ / ▼ to zap channel.", isRetrying = false)
         }
     }
 
@@ -220,6 +224,7 @@ class TVPlayerManager(private val context: Context) {
             0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT // Default / Auto
             1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL // Stretch 16:9
             2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM // Crop / Zoom
+            3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH // 4:3
             else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
         playerView.resizeMode = resizeMode

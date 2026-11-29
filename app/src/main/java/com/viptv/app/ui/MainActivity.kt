@@ -24,13 +24,15 @@ import com.viptv.app.ui.adapter.CategoryTabAdapter
 import com.viptv.app.ui.adapter.QuickChannelAdapter
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "VIPTV_MainActivity"
-        private const val BANNER_AUTO_HIDE_MS = 4500L
+        private const val BANNER_AUTO_HIDE_MS = 5000L
         private const val NUMPAD_DIAL_TIMEOUT_MS = 1200L
+        const val CATEGORY_SETTINGS = "⚙️ Settings"
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -51,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var currentCategory = "All"
     private var isDrawerOpen = false
     private var isExitDialogShown = false
+    private var isSettingsDialogShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         initViews()
         initPlayer()
         initExitDialog()
+        initSettingsDialog()
         observeData()
 
         // Initialize repository data (loads assets/tv.m3u & syncs remote)
@@ -110,25 +114,22 @@ class MainActivity : AppCompatActivity() {
                     playerManager.playbackState.collectLatest { state ->
                         when (state) {
                             is TVPlayerManager.PlaybackState.Buffering -> {
-                                binding.llBuffering.visibility = View.VISIBLE
-                                binding.llError.visibility = View.GONE
+                                binding.pbBannerBuffering.visibility = View.VISIBLE
+                                binding.tvBannerError.visibility = View.GONE
                             }
                             is TVPlayerManager.PlaybackState.Playing -> {
-                                binding.llBuffering.visibility = View.GONE
-                                binding.llError.visibility = View.GONE
+                                binding.pbBannerBuffering.visibility = View.GONE
+                                binding.tvBannerError.visibility = View.GONE
                             }
                             is TVPlayerManager.PlaybackState.Error -> {
-                                binding.llBuffering.visibility = View.GONE
-                                binding.llError.visibility = View.VISIBLE
-                                binding.tvErrorMessage.text = if (state.isRetrying) {
-                                    getString(R.string.stream_error)
-                                } else {
-                                    state.message
-                                }
+                                binding.pbBannerBuffering.visibility = View.GONE
+                                binding.tvBannerError.visibility = View.VISIBLE
+                                binding.tvBannerError.text = if (state.isRetrying) "Signal searching..." else state.message
+                                showBottomBanner(currentChannel ?: return@collectLatest)
                             }
                             is TVPlayerManager.PlaybackState.Idle -> {
-                                binding.llBuffering.visibility = View.GONE
-                                binding.llError.visibility = View.GONE
+                                binding.pbBannerBuffering.visibility = View.GONE
+                                binding.tvBannerError.visibility = View.GONE
                             }
                         }
                     }
@@ -161,13 +162,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showExitDialog() {
+        if (isSettingsDialogShown) hideSettingsDialog()
+        if (isDrawerOpen) closeQuickGuide()
+
         isExitDialogShown = true
         binding.flExitDialogOverlay.apply {
             alpha = 0f
             visibility = View.VISIBLE
-            animate().alpha(1f).setDuration(180).start()
+            animate().alpha(1f).setDuration(160).start()
         }
-        // Focus on "NO" button by default (safe TV STB standard)
         binding.btnExitNo.postDelayed({
             binding.btnExitNo.requestFocus()
         }, 100)
@@ -178,9 +181,89 @@ class MainActivity : AppCompatActivity() {
         isExitDialogShown = false
         binding.flExitDialogOverlay.animate()
             .alpha(0f)
-            .setDuration(150)
+            .setDuration(140)
             .withEndAction {
                 binding.flExitDialogOverlay.visibility = View.GONE
+            }
+            .start()
+    }
+
+    // --- STB Settings Dialog ---
+    private fun initSettingsDialog() {
+        updateSettingsUI()
+
+        // 1. Aspect Ratio toggle button
+        binding.btnSettingAspectRatio.setOnClickListener {
+            val currentMode = repository.getAspectRatioMode()
+            val nextMode = (currentMode + 1) % 4
+            repository.setAspectRatioMode(nextMode)
+            playerManager.setAspectRatio(binding.playerView, nextMode)
+            updateSettingsUI()
+        }
+
+        // 2. Auto-Boot toggle button
+        binding.btnSettingAutoBoot.setOnClickListener {
+            val enabled = !repository.isAutoBootEnabled()
+            repository.setAutoBootEnabled(enabled)
+            updateSettingsUI()
+        }
+
+        // 3. Force Sync Playlist button
+        binding.btnSettingSyncPlaylist.setOnClickListener {
+            binding.btnSettingSyncPlaylist.text = "Syncing..."
+            binding.btnSettingSyncPlaylist.isEnabled = false
+            lifecycleScope.launch {
+                repository.syncFromRemote()
+                binding.btnSettingSyncPlaylist.text = "✅ Updated!"
+                binding.btnSettingSyncPlaylist.isEnabled = true
+                Toast.makeText(this@MainActivity, "Playlist updated from GitHub!", Toast.LENGTH_SHORT).show()
+                handler.postDelayed({
+                    updateSettingsUI()
+                }, 1500)
+            }
+        }
+
+        // 4. Close Settings button
+        binding.btnSettingClose.setOnClickListener {
+            hideSettingsDialog()
+        }
+    }
+
+    private fun updateSettingsUI() {
+        val aspectNames = arrayOf("Auto / Fit", "16:9 (Stretch)", "Zoom (Crop)", "4:3 (Classic)")
+        binding.btnSettingAspectRatio.text = aspectNames.getOrElse(repository.getAspectRatioMode()) { "Auto / Fit" }
+
+        val bootEnabled = repository.isAutoBootEnabled()
+        binding.btnSettingAutoBoot.text = if (bootEnabled) "ENABLED" else "DISABLED"
+        binding.btnSettingAutoBoot.setTextColor(getColor(if (bootEnabled) R.color.stb_cyan else R.color.stb_text_secondary))
+
+        binding.btnSettingSyncPlaylist.text = "🔄 Sync Now"
+    }
+
+    private fun showSettingsDialog() {
+        if (isDrawerOpen) closeQuickGuide()
+        if (isExitDialogShown) hideExitDialog()
+
+        isSettingsDialogShown = true
+        updateSettingsUI()
+        binding.flSettingsOverlay.apply {
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate().alpha(1f).setDuration(160).start()
+        }
+        binding.btnSettingAspectRatio.postDelayed({
+            binding.btnSettingAspectRatio.requestFocus()
+        }, 100)
+    }
+
+    private fun hideSettingsDialog() {
+        if (!isSettingsDialogShown) return
+        isSettingsDialogShown = false
+        binding.flSettingsOverlay.animate()
+            .alpha(0f)
+            .setDuration(140)
+            .withEndAction {
+                binding.flSettingsOverlay.visibility = View.GONE
             }
             .start()
     }
@@ -196,14 +279,15 @@ class MainActivity : AppCompatActivity() {
 
                         if (channels.isNotEmpty()) {
                             buildCategories(channels)
-                            filterChannelsByCategory(currentCategory)
 
                             // If not currently playing, tune to last watched channel
                             if (currentChannel == null) {
                                 val lastNum = repository.getLastChannelNumber()
                                 val target = channels.find { it.channelNumber == lastNum } ?: channels.first()
+                                currentCategory = target.group.ifEmpty { "All" }
                                 tuneToChannel(target)
                             }
+                            filterChannelsByCategory(currentCategory)
                         }
                     }
                 }
@@ -228,13 +312,20 @@ class MainActivity : AppCompatActivity() {
             categoryItems.add(CategoryItem(g, count))
         }
 
+        // Add Settings option to the list
+        categoryItems.add(CategoryItem(CATEGORY_SETTINGS, 0))
+
         if (categoryTabAdapter == null) {
             categoryTabAdapter = CategoryTabAdapter(
                 categories = categoryItems,
                 selectedIndex = 0,
                 onCategoryFocusedOrSelected = { item ->
-                    currentCategory = item.name
-                    filterChannelsByCategory(item.name)
+                    if (item.name == CATEGORY_SETTINGS) {
+                        showSettingsDialog()
+                    } else {
+                        currentCategory = item.name
+                        filterChannelsByCategory(item.name)
+                    }
                 }
             )
             binding.rvCategoryTabs.adapter = categoryTabAdapter
@@ -247,6 +338,7 @@ class MainActivity : AppCompatActivity() {
         val filtered = when (category) {
             "All" -> allChannelsList
             "Favorites" -> allChannelsList.filter { it.isFavorite }
+            CATEGORY_SETTINGS -> emptyList()
             else -> allChannelsList.filter { it.group.equals(category, ignoreCase = true) }
         }
         filteredChannelsList = filtered
@@ -259,6 +351,7 @@ class MainActivity : AppCompatActivity() {
             previousChannelNumber = old.channelNumber
         }
         currentChannel = channel
+        currentCategory = channel.group.ifEmpty { "All" }
         repository.saveCurrentChannelNumber(channel.channelNumber)
 
         playerManager.playChannel(channel)
@@ -270,7 +363,13 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvBannerChannelNumber.text = channel.channelNumber.toString()
         binding.tvBannerChannelName.text = channel.name
-        binding.tvBannerGroup.text = channel.group
+        binding.tvBannerGroup.text = channel.group.ifEmpty { "General" }
+
+        // Live EPG Progress simulation based on current hour minute
+        val minute = Calendar.getInstance().get(Calendar.MINUTE)
+        binding.pbProgramProgress.progress = minute
+        binding.tvNowProgram.text = "${channel.name} Live Transmission"
+        binding.tvNextProgram.text = "${channel.group.ifEmpty { "Continuous" }} Broadcast"
 
         if (channel.logoUrl.isNotEmpty()) {
             binding.ivBannerLogo.load(channel.logoUrl) {
@@ -293,7 +392,7 @@ class MainActivity : AppCompatActivity() {
     private val hideBannerRunnable = Runnable {
         binding.llBottomBanner.animate()
             .alpha(0f)
-            .setDuration(250)
+            .setDuration(220)
             .withEndAction {
                 binding.llBottomBanner.visibility = View.GONE
             }
@@ -341,23 +440,43 @@ class MainActivity : AppCompatActivity() {
         tuneToChannel(allChannelsList[newIndex])
     }
 
+    // Open Quick Guide with Active Category & Channel Highlighted!
     private fun openQuickGuide() {
+        if (isSettingsDialogShown) hideSettingsDialog()
+        if (isExitDialogShown) hideExitDialog()
+
         isDrawerOpen = true
         binding.llQuickGuideDrawer.apply {
             visibility = View.VISIBLE
             translationX = -width.toFloat()
-            animate().translationX(0f).setDuration(200).start()
+            animate().translationX(0f).setDuration(180).start()
         }
 
-        // Focus the category or channel list
+        // 1. Remember and select the currently playing channel's category!
+        val activeGroup = currentChannel?.group?.ifEmpty { "All" } ?: "All"
+        currentCategory = activeGroup
+        filterChannelsByCategory(activeGroup)
+        categoryTabAdapter?.setSelectedCategory(activeGroup)
+
+        // 2. Scroll and focus the active category on the left
         binding.rvCategoryTabs.postDelayed({
-            val vh = binding.rvCategoryTabs.findViewHolderForAdapterPosition(0)
+            val catIdx = categoryTabAdapter?.getSelectedIndex() ?: 0
+            binding.rvCategoryTabs.scrollToPosition(catIdx)
+            val vh = binding.rvCategoryTabs.findViewHolderForAdapterPosition(catIdx)
             if (vh != null) {
                 vh.itemView.requestFocus()
             } else {
                 binding.rvCategoryTabs.requestFocus()
             }
-        }, 150)
+        }, 100)
+
+        // 3. Pre-scroll the channel list on the right to the active playing channel
+        currentChannel?.let { cur ->
+            val chIdx = filteredChannelsList.indexOf(cur)
+            if (chIdx != -1) {
+                binding.rvQuickChannels.scrollToPosition(chIdx)
+            }
+        }
     }
 
     private fun closeQuickGuide() {
@@ -365,7 +484,7 @@ class MainActivity : AppCompatActivity() {
         isDrawerOpen = false
         binding.llQuickGuideDrawer.animate()
             .translationX(-binding.llQuickGuideDrawer.width.toFloat())
-            .setDuration(200)
+            .setDuration(180)
             .withEndAction {
                 binding.llQuickGuideDrawer.visibility = View.GONE
             }
@@ -377,7 +496,17 @@ class MainActivity : AppCompatActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val keyCode = event.keyCode
 
-            // 0. If Exit Dialog is open:
+            // 0. Settings Key (Green button or Remote MENU key)
+            if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
+                if (isSettingsDialogShown) {
+                    hideSettingsDialog()
+                } else {
+                    showSettingsDialog()
+                }
+                return true
+            }
+
+            // 1. If Exit Dialog is open:
             if (isExitDialogShown) {
                 if (keyCode == KeyEvent.KEYCODE_BACK) {
                     hideExitDialog()
@@ -386,7 +515,16 @@ class MainActivity : AppCompatActivity() {
                 return super.dispatchKeyEvent(event)
             }
 
-            // 1. Direct Number Key Tuning (0-9)
+            // 2. If Settings Dialog is open:
+            if (isSettingsDialogShown) {
+                if (keyCode == KeyEvent.KEYCODE_BACK) {
+                    hideSettingsDialog()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
+            // 3. Direct Number Key Tuning (0-9)
             if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
                 val digit = keyCode - KeyEvent.KEYCODE_0
                 handleNumpadInput(digit)
@@ -398,7 +536,7 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
 
-            // 2. Channel Up / Down
+            // 4. Channel Up / Down
             if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_PAGE_UP) {
                 zapChannel(next = true)
                 return true
@@ -408,7 +546,7 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
 
-            // 3. D-Pad Handling
+            // 5. D-Pad Handling
             if (!isDrawerOpen) {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> {
@@ -439,28 +577,31 @@ class MainActivity : AppCompatActivity() {
             } else {
                 // Drawer is Open: 2-Column D-Pad Navigation
                 if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    // If focus is in left column (Categories), move to right column (Channels)
                     val focusedView = currentFocus
                     if (focusedView != null && isViewInHierarchy(focusedView, binding.rvCategoryTabs)) {
                         if (filteredChannelsList.isNotEmpty()) {
                             binding.rvQuickChannels.post {
-                                binding.rvQuickChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                                // Focus currently playing channel or first channel
+                                val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
+                                binding.rvQuickChannels.scrollToPosition(targetIdx)
+                                binding.rvQuickChannels.findViewHolderForAdapterPosition(targetIdx)?.itemView?.requestFocus()
+                                    ?: binding.rvQuickChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
                             }
                             return true
                         }
                     }
                 } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    // If focus is in right column (Channels), move back to left column (Categories)
                     val focusedView = currentFocus
                     if (focusedView != null && isViewInHierarchy(focusedView, binding.rvQuickChannels)) {
                         val activeIdx = categoryTabAdapter?.getSelectedIndex() ?: 0
                         binding.rvCategoryTabs.findViewHolderForAdapterPosition(activeIdx)?.itemView?.requestFocus()
+                            ?: binding.rvCategoryTabs.requestFocus()
                         return true
                     }
                 }
             }
 
-            // 4. Back Key Handling
+            // 6. Back Key Handling
             if (keyCode == KeyEvent.KEYCODE_BACK) {
                 if (isDrawerOpen) {
                     closeQuickGuide()
