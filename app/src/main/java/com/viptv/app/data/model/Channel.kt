@@ -15,5 +15,8 @@ data class Channel(
     val streamUrl: String,
     val isFavorite: Boolean = false,
     val userAgent: String? = null,
+    val drmType: String? = null,
+    val drmLicenseUrl: String? = null,
+    val drmKey: String? = null,
     val orderIndex: Int = 0
 )

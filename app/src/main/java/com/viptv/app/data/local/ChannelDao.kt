@@ -42,4 +42,10 @@ interface ChannelDao {
 
     @Query("DELETE FROM channels")
     suspend fun deleteAll()
+
+    @androidx.room.Transaction
+    suspend fun replaceAll(channels: List<Channel>) {
+        deleteAll()
+        insertChannels(channels)
+    }
 }

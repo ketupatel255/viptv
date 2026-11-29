@@ -104,8 +104,7 @@ class ChannelRepository(
                             }
                         }
 
-                        channelDao.deleteAll()
-                        channelDao.insertChannels(updatedChannels)
+                        channelDao.replaceAll(updatedChannels)
                         Log.d(TAG, "Successfully synced ${updatedChannels.size} channels from GitHub.")
                     }
                 }

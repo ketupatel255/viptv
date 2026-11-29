@@ -2,6 +2,7 @@ package com.viptv.app.player
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -14,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -66,7 +68,7 @@ class TVPlayerManager(private val context: Context) {
         object Idle : PlaybackState()
         object Buffering : PlaybackState()
         object Playing : PlaybackState()
-        data class Error(val message: String, val isRetrying: Boolean) : PlaybackState()
+        data class Error(val message: String, val isRetrying: Boolean, val retryAttempt: Int = 0) : PlaybackState()
     }
 
     data class VideoInfo(
@@ -169,15 +171,16 @@ class TVPlayerManager(private val context: Context) {
         }
     }
 
-    fun playChannel(channel: Channel) {
+    fun playChannel(channel: Channel, isRetry: Boolean = false) {
         currentChannel = channel
-        retryCount = 0
-        retryJob?.cancel()
+        if (!isRetry) {
+            retryCount = 0
+            retryJob?.cancel()
+            _playbackState.value = PlaybackState.Buffering
+            _videoInfo.value = VideoInfo()
+        }
 
         val player = exoPlayer ?: return
-
-        _playbackState.value = PlaybackState.Buffering
-        _videoInfo.value = VideoInfo()
 
         val streamUri = Uri.parse(channel.streamUrl)
         val userAgent = channel.userAgent ?: DEFAULT_USER_AGENT
@@ -185,13 +188,52 @@ class TVPlayerManager(private val context: Context) {
         val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)
             .setUserAgent(userAgent)
 
-        val mediaSource: MediaSource = if (channel.streamUrl.contains(".m3u8", ignoreCase = true)) {
-            HlsMediaSource.Factory(dataSourceFactory)
-                .setAllowChunklessPreparation(true)
-                .createMediaSource(MediaItem.fromUri(streamUri))
-        } else {
-            DefaultMediaSourceFactory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(streamUri))
+        val mediaItemBuilder = MediaItem.Builder().setUri(streamUri)
+
+        // Configure DRM if stream requires it (ClearKey, Widevine, PlayReady)
+        if (!channel.drmType.isNullOrEmpty() || !channel.drmLicenseUrl.isNullOrEmpty() || !channel.drmKey.isNullOrEmpty()) {
+            val typeStr = (channel.drmType ?: "").lowercase()
+            val drmUuid = when {
+                typeStr.contains("widevine") -> C.WIDEVINE_UUID
+                typeStr.contains("playready") -> C.PLAYREADY_UUID
+                else -> C.CLEARKEY_UUID
+            }
+
+            val drmBuilder = MediaItem.DrmConfiguration.Builder(drmUuid)
+            if (!channel.drmLicenseUrl.isNullOrEmpty()) {
+                drmBuilder.setLicenseUri(channel.drmLicenseUrl)
+            } else if (!channel.drmKey.isNullOrEmpty()) {
+                val key = channel.drmKey
+                if (key.startsWith("{")) {
+                    val base64Json = Base64.encodeToString(key.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    drmBuilder.setLicenseUri(Uri.parse("data:application/json;base64,$base64Json"))
+                }
+            }
+
+            val reqHeaders = mutableMapOf<String, String>()
+            reqHeaders["User-Agent"] = userAgent
+            drmBuilder.setLicenseRequestHeaders(reqHeaders)
+            drmBuilder.setMultiSession(true)
+
+            mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
+        }
+
+        val mediaItem = mediaItemBuilder.build()
+
+        val mediaSource: MediaSource = when {
+            channel.streamUrl.contains(".m3u8", ignoreCase = true) -> {
+                HlsMediaSource.Factory(dataSourceFactory)
+                    .setAllowChunklessPreparation(true)
+                    .createMediaSource(mediaItem)
+            }
+            channel.streamUrl.contains(".mpd", ignoreCase = true) -> {
+                DashMediaSource.Factory(dataSourceFactory)
+                    .createMediaSource(mediaItem)
+            }
+            else -> {
+                DefaultMediaSourceFactory(dataSourceFactory)
+                    .createMediaSource(mediaItem)
+            }
         }
 
         // Fast zap without rebuilding player instance
@@ -203,15 +245,23 @@ class TVPlayerManager(private val context: Context) {
     private fun handlePlaybackError(message: String) {
         if (retryCount < maxRetries) {
             retryCount++
-            _playbackState.value = PlaybackState.Error(message, isRetrying = true)
+            _playbackState.value = PlaybackState.Error(
+                message = "Searching signal...",
+                isRetrying = true,
+                retryAttempt = retryCount
+            )
             retryJob?.cancel()
             retryJob = scope.launch {
-                delay(1500L * retryCount)
+                delay(1200L * retryCount)
                 Log.d(TAG, "Retrying channel ${currentChannel?.name} (Attempt $retryCount/$maxRetries)...")
-                currentChannel?.let { playChannel(it) }
+                currentChannel?.let { playChannel(it, isRetry = true) }
             }
         } else {
-            _playbackState.value = PlaybackState.Error("Signal lost. Press ▲ / ▼ to zap channel.", isRetrying = false)
+            _playbackState.value = PlaybackState.Error(
+                message = "Channel stream offline or scrambled. Press ▲ / ▼ to zap.",
+                isRetrying = false,
+                retryAttempt = maxRetries
+            )
         }
     }
 

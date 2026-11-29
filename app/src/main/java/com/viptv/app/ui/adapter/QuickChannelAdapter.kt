@@ -35,14 +35,14 @@ class QuickChannelAdapter(
         init {
             binding.root.setOnClickListener {
                 val position = bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) {
+                if (position != RecyclerView.NO_POSITION && position in 0 until currentList.size) {
                     onChannelClick(getItem(position))
                 }
             }
 
             binding.root.setOnLongClickListener {
                 val position = bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) {
+                if (position != RecyclerView.NO_POSITION && position in 0 until currentList.size) {
                     onChannelLongClick(getItem(position))
                     true
                 } else {

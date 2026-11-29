@@ -6,7 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.viptv.app.data.model.Channel
 
-@Database(entities = [Channel::class], version = 1, exportSchema = false)
+@Database(entities = [Channel::class], version = 2, exportSchema = false)
 abstract class VIPTVDatabase : RoomDatabase() {
 
     abstract fun channelDao(): ChannelDao

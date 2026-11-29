@@ -7,16 +7,109 @@
     android:background="@color/black"
     android:keepScreenOn="true">
 
-    <!-- 1. Fullscreen Video Surface (Hardware Accelerated) -->
+    <!-- 1. Fullscreen Video Surface (Hardware Accelerated TextureView) -->
     <androidx.media3.ui.PlayerView
         android:id="@+id/playerView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/black"
-        app:surface_type="surface_view"
+        app:surface_type="texture_view"
         app:use_controller="false" />
 
-    <!-- 2. Direct 0-9 Numpad Dialing OSD (Top Right) -->
+    <!-- Fullscreen Broadcast Error / No Signal Overlay (Real STB Feel) -->
+    <FrameLayout
+        android:id="@+id/flNoSignalOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#F2070B16"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <!-- Channel Number & Logo Badge -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvErrorChannelNumber"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="101"
+                    android:textColor="@color/stb_gold"
+                    android:textSize="50sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvErrorChannelName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="Channel Name"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Warning Badge -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:background="#33EF4444"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="8dp"
+                android:text="⚠️ NO SIGNAL / STREAM CURRENTLY UNAVAILABLE"
+                android:textColor="#EF4444"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <!-- Error Details -->
+            <TextView
+                android:id="@+id/tvErrorDescription"
+                android:layout_width="540dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center"
+                android:text="This channel stream is temporarily offline or protected by DRM key."
+                android:textColor="@color/stb_text_secondary"
+                android:textSize="14sp" />
+
+            <!-- Retry Status -->
+            <TextView
+                android:id="@+id/tvErrorRetryStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Searching for broadcast signal..."
+                android:textColor="@color/stb_cyan"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <!-- Remote Navigation Guidance -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="26dp"
+                android:background="#201E293B"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="6dp"
+                android:text="Press [▲ / ▼] to Zap Channel  •  Press [OK] for Channel Guide  •  Press [MENU] for Settings"
+                android:textColor="@color/stb_text_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- 2. Direct 0-9 Numpad Dialing OSD (Pure Digital Numbers, No 'TUNE:' Label) -->
     <LinearLayout
         android:id="@+id/llNumpadDialer"
         android:layout_width="wrap_content"
@@ -26,16 +119,9 @@
         android:layout_marginEnd="40dp"
         android:background="@drawable/bg_numpad_box"
         android:gravity="center"
-        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="6dp"
         android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="TUNE: "
-            android:textColor="@color/stb_text_secondary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvNumpadDigits"
@@ -43,7 +129,7 @@
             android:layout_height="wrap_content"
             android:text="101"
             android:textColor="@color/stb_gold"
-            android:textSize="32sp"
+            android:textSize="44sp"
             android:textStyle="bold" />
     </LinearLayout>
 

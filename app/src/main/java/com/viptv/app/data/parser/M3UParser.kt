@@ -9,9 +9,12 @@ import java.util.regex.Pattern
 object M3UParser {
 
     private val TVG_ID_PATTERN = Pattern.compile("tvg-id=\"([^\"]*)\"")
+    private val TVG_NAME_PATTERN = Pattern.compile("tvg-name=\"([^\"]*)\"")
     private val TVG_LOGO_PATTERN = Pattern.compile("tvg-logo=\"([^\"]*)\"")
     private val GROUP_TITLE_PATTERN = Pattern.compile("group-title=\"([^\"]*)\"")
-    private val USER_AGENT_PATTERN = Pattern.compile("http-user-agent=\"([^\"]*)\"")
+    private val USER_AGENT_PATTERN = Pattern.compile("(?:http-user-agent|user-agent)=\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
+    private val LICENSE_TYPE_PATTERN = Pattern.compile("license_type=\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
+    private val LICENSE_KEY_PATTERN = Pattern.compile("license_key=\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
     fun parse(inputStream: InputStream): List<Channel> {
         val channels = mutableListOf<Channel>()
@@ -22,6 +25,9 @@ object M3UParser {
         var currentGroup = "General"
         var currentName = ""
         var currentUserAgent: String? = null
+        var currentDrmType: String? = null
+        var currentDrmLicenseUrl: String? = null
+        var currentDrmKey: String? = null
         var channelNumber = 101
 
         reader.useLines { lines ->
@@ -32,6 +38,7 @@ object M3UParser {
                 if (line.startsWith("#EXTINF:", ignoreCase = true)) {
                     currentTvgId = extractAttribute(TVG_ID_PATTERN, line)
                     currentLogoUrl = extractAttribute(TVG_LOGO_PATTERN, line)
+                    val tvgName = extractAttribute(TVG_NAME_PATTERN, line)
                     val group = extractAttribute(GROUP_TITLE_PATTERN, line)
                     if (group.isNotEmpty()) {
                         currentGroup = group
@@ -41,6 +48,8 @@ object M3UParser {
                     val commaIndex = line.lastIndexOf(',')
                     currentName = if (commaIndex != -1 && commaIndex < line.length - 1) {
                         line.substring(commaIndex + 1).trim()
+                    } else if (tvgName.isNotEmpty()) {
+                        tvgName
                     } else {
                         "Channel $channelNumber"
                     }
@@ -48,6 +57,19 @@ object M3UParser {
                     val ua = extractAttribute(USER_AGENT_PATTERN, line)
                     if (ua.isNotEmpty()) {
                         currentUserAgent = ua
+                    }
+                } else if (line.startsWith("#KODIPROP:", ignoreCase = true)) {
+                    val type = extractAttribute(LICENSE_TYPE_PATTERN, line)
+                    if (type.isNotEmpty()) {
+                        currentDrmType = type
+                    }
+                    val keyVal = extractAttribute(LICENSE_KEY_PATTERN, line)
+                    if (keyVal.isNotEmpty()) {
+                        if (keyVal.startsWith("http://", ignoreCase = true) || keyVal.startsWith("https://", ignoreCase = true)) {
+                            currentDrmLicenseUrl = keyVal
+                        } else {
+                            currentDrmKey = keyVal
+                        }
                     }
                 } else if (!line.startsWith("#")) {
                     // Valid stream URL
@@ -61,6 +83,9 @@ object M3UParser {
                             group = currentGroup,
                             streamUrl = line,
                             userAgent = currentUserAgent,
+                            drmType = currentDrmType,
+                            drmLicenseUrl = currentDrmLicenseUrl,
+                            drmKey = currentDrmKey,
                             orderIndex = channelNumber
                         )
                         channels.add(channel)
@@ -71,6 +96,9 @@ object M3UParser {
                         currentLogoUrl = ""
                         currentName = ""
                         currentUserAgent = null
+                        currentDrmType = null
+                        currentDrmLicenseUrl = null
+                        currentDrmKey = null
                     }
                 }
             }

@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -68,6 +69,7 @@ class MainActivity : AppCompatActivity() {
         initPlayer()
         initExitDialog()
         initSettingsDialog()
+        setupBackPressHandler()
         observeData()
 
         // Initialize repository data (loads assets/tv.m3u & syncs remote)
@@ -120,16 +122,32 @@ class MainActivity : AppCompatActivity() {
                             is TVPlayerManager.PlaybackState.Playing -> {
                                 binding.pbBannerBuffering.visibility = View.GONE
                                 binding.tvBannerError.visibility = View.GONE
+                                binding.flNoSignalOverlay.visibility = View.GONE
                             }
                             is TVPlayerManager.PlaybackState.Error -> {
                                 binding.pbBannerBuffering.visibility = View.GONE
                                 binding.tvBannerError.visibility = View.VISIBLE
                                 binding.tvBannerError.text = if (state.isRetrying) "Signal searching..." else state.message
+
+                                // Fullscreen Broadcast Error Overlay
+                                currentChannel?.let { ch ->
+                                    binding.tvErrorChannelNumber.text = ch.channelNumber.toString()
+                                    binding.tvErrorChannelName.text = ch.name
+                                }
+                                binding.tvErrorRetryStatus.text = if (state.isRetrying) {
+                                    "Searching for broadcast signal (Attempt ${state.retryAttempt}/3)..."
+                                } else {
+                                    "Stream offline or DRM license required."
+                                }
+                                binding.tvErrorDescription.text = state.message
+                                binding.flNoSignalOverlay.visibility = View.VISIBLE
+
                                 showBottomBanner(currentChannel ?: return@collectLatest)
                             }
                             is TVPlayerManager.PlaybackState.Idle -> {
                                 binding.pbBannerBuffering.visibility = View.GONE
                                 binding.tvBannerError.visibility = View.GONE
+                                binding.flNoSignalOverlay.visibility = View.GONE
                             }
                         }
                     }
@@ -149,6 +167,43 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun setupBackPressHandler() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleBackAction()
+            }
+        })
+    }
+
+    private fun handleBackAction() {
+        if (isExitDialogShown) {
+            hideExitDialog()
+            return
+        }
+        if (isSettingsDialogShown) {
+            hideSettingsDialog()
+            return
+        }
+        if (isDrawerOpen) {
+            closeQuickGuide()
+            return
+        }
+        if (binding.llNumpadDialer.visibility == View.VISIBLE) {
+            numpadBuffer.setLength(0)
+            binding.llNumpadDialer.visibility = View.GONE
+            handler.removeCallbacks(numpadDialRunnable)
+            return
+        }
+        if (binding.llBottomBanner.visibility == View.VISIBLE) {
+            handler.removeCallbacks(hideBannerRunnable)
+            hideBannerRunnable.run()
+            return
+        }
+
+        // If nothing else is open, show the STB Exit Confirmation Dialog!
+        showExitDialog()
     }
 
     private fun initExitDialog() {
@@ -319,12 +374,25 @@ class MainActivity : AppCompatActivity() {
             categoryTabAdapter = CategoryTabAdapter(
                 categories = categoryItems,
                 selectedIndex = 0,
-                onCategoryFocusedOrSelected = { item ->
+                onCategoryFocused = { item ->
+                    if (item.name != CATEGORY_SETTINGS) {
+                        currentCategory = item.name
+                        filterChannelsByCategory(item.name)
+                    }
+                },
+                onCategoryClicked = { item ->
                     if (item.name == CATEGORY_SETTINGS) {
                         showSettingsDialog()
                     } else {
-                        currentCategory = item.name
-                        filterChannelsByCategory(item.name)
+                        // Focus channels list on the right
+                        val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
+                        binding.rvQuickChannels.scrollToPosition(targetIdx)
+                        binding.rvQuickChannels.post {
+                            if (isFinishing || isDestroyed) return@post
+                            val vh = binding.rvQuickChannels.findViewHolderForAdapterPosition(targetIdx)
+                                ?: binding.rvQuickChannels.findViewHolderForAdapterPosition(0)
+                            vh?.itemView?.requestFocus() ?: binding.rvQuickChannels.requestFocus()
+                        }
                     }
                 }
             )
@@ -354,6 +422,7 @@ class MainActivity : AppCompatActivity() {
         currentCategory = channel.group.ifEmpty { "All" }
         repository.saveCurrentChannelNumber(channel.channelNumber)
 
+        binding.flNoSignalOverlay.visibility = View.GONE
         playerManager.playChannel(channel)
         showBottomBanner(channel)
     }
@@ -390,6 +459,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val hideBannerRunnable = Runnable {
+        if (isFinishing || isDestroyed) return@Runnable
         binding.llBottomBanner.animate()
             .alpha(0f)
             .setDuration(220)
@@ -410,6 +480,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val numpadDialRunnable = Runnable {
+        if (isFinishing || isDestroyed) return@Runnable
         val dialedString = numpadBuffer.toString()
         numpadBuffer.setLength(0)
         binding.llNumpadDialer.visibility = View.GONE
@@ -458,25 +529,19 @@ class MainActivity : AppCompatActivity() {
         filterChannelsByCategory(activeGroup)
         categoryTabAdapter?.setSelectedCategory(activeGroup)
 
-        // 2. Scroll and focus the active category on the left
-        binding.rvCategoryTabs.postDelayed({
-            val catIdx = categoryTabAdapter?.getSelectedIndex() ?: 0
-            binding.rvCategoryTabs.scrollToPosition(catIdx)
-            val vh = binding.rvCategoryTabs.findViewHolderForAdapterPosition(catIdx)
-            if (vh != null) {
-                vh.itemView.requestFocus()
-            } else {
-                binding.rvCategoryTabs.requestFocus()
-            }
-        }, 100)
+        // 2. Scroll the active category on the left
+        val catIdx = categoryTabAdapter?.getSelectedIndex() ?: 0
+        binding.rvCategoryTabs.scrollToPosition(catIdx)
 
-        // 3. Pre-scroll the channel list on the right to the active playing channel
-        currentChannel?.let { cur ->
-            val chIdx = filteredChannelsList.indexOf(cur)
-            if (chIdx != -1) {
-                binding.rvQuickChannels.scrollToPosition(chIdx)
-            }
-        }
+        // 3. Focus and scroll to the currently playing channel in the right list!
+        val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
+        binding.rvQuickChannels.scrollToPosition(targetIdx)
+        binding.rvQuickChannels.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            val vh = binding.rvQuickChannels.findViewHolderForAdapterPosition(targetIdx)
+                ?: binding.rvQuickChannels.findViewHolderForAdapterPosition(0)
+            vh?.itemView?.requestFocus() ?: binding.rvQuickChannels.requestFocus()
+        }, 120)
     }
 
     private fun closeQuickGuide() {
@@ -493,9 +558,17 @@ class MainActivity : AppCompatActivity() {
 
     // TV Remote Key Event Interceptor
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            val keyCode = event.keyCode
+        val keyCode = event.keyCode
 
+        // Intercept BACK key on both DOWN and UP so Android doesn't finish activity
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                handleBackAction()
+            }
+            return true
+        }
+
+        if (event.action == KeyEvent.ACTION_DOWN) {
             // 0. Settings Key (Green button or Remote MENU key)
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 if (isSettingsDialogShown) {
@@ -508,19 +581,11 @@ class MainActivity : AppCompatActivity() {
 
             // 1. If Exit Dialog is open:
             if (isExitDialogShown) {
-                if (keyCode == KeyEvent.KEYCODE_BACK) {
-                    hideExitDialog()
-                    return true
-                }
                 return super.dispatchKeyEvent(event)
             }
 
             // 2. If Settings Dialog is open:
             if (isSettingsDialogShown) {
-                if (keyCode == KeyEvent.KEYCODE_BACK) {
-                    hideSettingsDialog()
-                    return true
-                }
                 return super.dispatchKeyEvent(event)
             }
 
@@ -558,7 +623,15 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        openQuickGuide()
+                        if (binding.llBottomBanner.visibility != View.VISIBLE) {
+                            // 1st press OK: Show Channel Info Bar (Digital STB style)
+                            currentChannel?.let { showBottomBanner(it) }
+                        } else {
+                            // 2nd press OK: Open Channel Guide & Category menu
+                            handler.removeCallbacks(hideBannerRunnable)
+                            hideBannerRunnable.run()
+                            openQuickGuide()
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -580,12 +653,13 @@ class MainActivity : AppCompatActivity() {
                     val focusedView = currentFocus
                     if (focusedView != null && isViewInHierarchy(focusedView, binding.rvCategoryTabs)) {
                         if (filteredChannelsList.isNotEmpty()) {
+                            val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
+                            binding.rvQuickChannels.scrollToPosition(targetIdx)
                             binding.rvQuickChannels.post {
-                                // Focus currently playing channel or first channel
-                                val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
-                                binding.rvQuickChannels.scrollToPosition(targetIdx)
-                                binding.rvQuickChannels.findViewHolderForAdapterPosition(targetIdx)?.itemView?.requestFocus()
-                                    ?: binding.rvQuickChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                                if (isFinishing || isDestroyed) return@post
+                                val vh = binding.rvQuickChannels.findViewHolderForAdapterPosition(targetIdx)
+                                    ?: binding.rvQuickChannels.findViewHolderForAdapterPosition(0)
+                                vh?.itemView?.requestFocus() ?: binding.rvQuickChannels.requestFocus()
                             }
                             return true
                         }
@@ -594,34 +668,15 @@ class MainActivity : AppCompatActivity() {
                     val focusedView = currentFocus
                     if (focusedView != null && isViewInHierarchy(focusedView, binding.rvQuickChannels)) {
                         val activeIdx = categoryTabAdapter?.getSelectedIndex() ?: 0
-                        binding.rvCategoryTabs.findViewHolderForAdapterPosition(activeIdx)?.itemView?.requestFocus()
-                            ?: binding.rvCategoryTabs.requestFocus()
+                        binding.rvCategoryTabs.scrollToPosition(activeIdx)
+                        binding.rvCategoryTabs.post {
+                            if (isFinishing || isDestroyed) return@post
+                            val vh = binding.rvCategoryTabs.findViewHolderForAdapterPosition(activeIdx)
+                            vh?.itemView?.requestFocus() ?: binding.rvCategoryTabs.requestFocus()
+                        }
                         return true
                     }
                 }
-            }
-
-            // 6. Back Key Handling
-            if (keyCode == KeyEvent.KEYCODE_BACK) {
-                if (isDrawerOpen) {
-                    closeQuickGuide()
-                    return true
-                }
-                if (binding.llNumpadDialer.visibility == View.VISIBLE) {
-                    numpadBuffer.setLength(0)
-                    binding.llNumpadDialer.visibility = View.GONE
-                    handler.removeCallbacks(numpadDialRunnable)
-                    return true
-                }
-                if (binding.llBottomBanner.visibility == View.VISIBLE) {
-                    handler.removeCallbacks(hideBannerRunnable)
-                    hideBannerRunnable.run()
-                    return true
-                }
-
-                // If nothing else is open, show the STB Exit Confirmation Dialog!
-                showExitDialog()
-                return true
             }
         }
         return super.dispatchKeyEvent(event)
