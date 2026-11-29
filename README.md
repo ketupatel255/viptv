@@ -25,7 +25,7 @@ Unlike typical IPTV mobile ports, VIPTV prioritizes the **10-foot TV experience*
 
 | Remote Button | Action |
 | :--- | :--- |
-| **0 – 9 (Numpad)** | Direct channel number dialing with top-right OSD (`TUNE: 105`) |
+| **0 – 9 (Numpad)** | Direct channel number dialing with clean top-right digital STB display (`105`) |
 | **▲ / CH+ / Page Up** | Next Channel (Instant Zap) |
 | **▼ / CH- / Page Down** | Previous Channel (Instant Zap) |
 | **OK / Enter / Center** | Open Quick Guide sidebar (when drawer is closed) / Tune channel (when inside drawer) |

@@ -419,12 +419,19 @@ class TVPlayerManager(private val context: Context) {
                 }
             }
 
-            val sessionManager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
-                .setUuidAndExoMediaDrmProvider(drmUuid, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
-                .setMultiSession(true)
-                .build(drmCallback)
+            try {
+                val sessionManager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
+                    .setUuidAndExoMediaDrmProvider(drmUuid, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
+                    .setMultiSession(true)
+                    .build(drmCallback)
 
-            androidx.media3.exoplayer.drm.DrmSessionManagerProvider { sessionManager }
+                androidx.media3.exoplayer.drm.DrmSessionManagerProvider { sessionManager }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to initialize custom DRM session manager, falling back to default", e)
+                DefaultDrmSessionManagerProvider().apply {
+                    setDrmHttpDataSourceFactory(dataSourceFactory)
+                }
+            }
         } else {
             DefaultDrmSessionManagerProvider().apply {
                 setDrmHttpDataSourceFactory(dataSourceFactory)

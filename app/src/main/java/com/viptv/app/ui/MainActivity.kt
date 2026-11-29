@@ -87,10 +87,14 @@ class MainActivity : AppCompatActivity() {
 
         // Automatic OTA Update Check on Startup (checks GitHub repository)
         lifecycleScope.launch {
-            delay(2500L)
-            val update = updateManager.checkForUpdate()
-            if (update != null && !isFinishing) {
-                showUpdateDialog(update)
+            try {
+                delay(2500L)
+                val update = updateManager.checkForUpdate()
+                if (update != null && !isFinishing && !isDestroyed) {
+                    showUpdateDialog(update)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "OTA startup check error: ${e.message}")
             }
         }
     }

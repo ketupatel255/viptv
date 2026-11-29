@@ -10,4 +10,4 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk
-!VIPTV-v1.0.0.apk
+!VIPTV-*.apk
