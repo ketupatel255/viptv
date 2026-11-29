@@ -16,6 +16,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -30,8 +31,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
@@ -39,22 +49,129 @@ class TVPlayerManager(private val context: Context) {
 
     companion object {
         private const val TAG = "TVPlayerManager"
-        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
     }
 
     private var exoPlayer: ExoPlayer? = null
     private var currentChannel: Channel? = null
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var retryJob: Job? = null
+    private var resolveJob: Job? = null
     private var retryCount = 0
     private val maxRetries = 3
+
+    // Active auth token (__hdnea__) for Jio CDN / Akamai streams (e.g. Star Plus HD)
+    @Volatile
+    private var activeHdneaToken: String? = null
+
+    // In-memory cookie jar to retain session cookies per host
+    private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
+
+    private val cookieJar = object : CookieJar {
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val list = cookieStore.getOrPut(url.host) { CopyOnWriteArrayList() }
+            list.addAll(cookies)
+            cookies.firstOrNull { it.name == "__hdnea__" }?.let {
+                activeHdneaToken = it.value
+                Log.d(TAG, "Saved __hdnea__ cookie from ${url.host}")
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val list = mutableListOf<Cookie>()
+            cookieStore[url.host]?.let { list.addAll(it) }
+            val token = activeHdneaToken
+            if (!token.isNullOrEmpty() && (url.host.contains("jio.com") || url.encodedPath.contains("bpk-tv"))) {
+                val pureToken = if (token.startsWith("__hdnea__=")) token.substringAfter("__hdnea__=") else token
+                if (list.none { it.name == "__hdnea__" }) {
+                    list.add(
+                        Cookie.Builder()
+                            .domain(url.host)
+                            .name("__hdnea__")
+                            .value(pureToken)
+                            .path("/")
+                            .build()
+                    )
+                }
+            }
+            return list
+        }
+    }
+
+    // Interceptor to inject __hdnea__ cookie and query parameters into all chunk / manifest requests
+    private val jioAuthInterceptor = okhttp3.Interceptor { chain ->
+        var request = chain.request()
+
+        // 1. If incoming request has __hdnea__ in query, capture it
+        request.url.queryParameter("__hdnea__")?.let {
+            activeHdneaToken = it
+        }
+
+        // 2. If requesting Jio CDN or bpk-tv chunk/manifest, ensure __hdnea__ is injected
+        val host = request.url.host
+        val path = request.url.encodedPath
+        val isJioCdn = host.contains("jio.com") || path.contains("bpk-tv")
+        val token = activeHdneaToken
+
+        if (isJioCdn && !token.isNullOrEmpty()) {
+            val pureToken = if (token.startsWith("__hdnea__=")) token.substringAfter("__hdnea__=") else token
+            val reqBuilder = request.newBuilder()
+            reqBuilder.header("Cookie", "__hdnea__=$pureToken")
+
+            if (request.url.queryParameter("__hdnea__") == null) {
+                val newUrl = request.url.newBuilder()
+                    .addQueryParameter("__hdnea__", pureToken)
+                    .build()
+                reqBuilder.url(newUrl)
+            }
+            request = reqBuilder.build()
+        }
+
+        val response = chain.proceed(request)
+
+        // 3. Inspect Location header in 302 redirects
+        val loc = response.header("Location")
+        if (!loc.isNullOrEmpty() && loc.contains("__hdnea__=")) {
+            val extracted = Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value
+            if (!extracted.isNullOrEmpty()) {
+                activeHdneaToken = extracted
+                Log.d(TAG, "Captured __hdnea__ from redirect Location: $extracted")
+            }
+        }
+
+        // 4. Inspect Set-Cookie headers
+        response.headers("Set-Cookie").forEach { cookieStr ->
+            if (cookieStr.contains("__hdnea__=")) {
+                val extracted = Regex("__hdnea__=([^;\\s]+)").find(cookieStr)?.groups?.get(1)?.value
+                if (!extracted.isNullOrEmpty()) {
+                    activeHdneaToken = extracted
+                    Log.d(TAG, "Captured __hdnea__ from Set-Cookie: $extracted")
+                }
+            }
+        }
+
+        response
+    }
 
     // Shared OkHttpClient with connection pooling to eliminate TLS handshake latency across channels
     private val sharedHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        .cookieJar(cookieJar)
+        .addInterceptor(jioAuthInterceptor)
+        .addNetworkInterceptor(jioAuthInterceptor)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    // Client without auto-redirects for fast HEAD resolution
+    private val directClient = OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     // Player state observables for UI
@@ -96,7 +213,12 @@ class TVPlayerManager(private val context: Context) {
         val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)
             .setUserAgent(DEFAULT_USER_AGENT)
 
+        val drmSessionManagerProvider = DefaultDrmSessionManagerProvider().apply {
+            setDrmHttpDataSourceFactory(dataSourceFactory)
+        }
+
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .setDrmSessionManagerProvider(drmSessionManagerProvider)
 
         exoPlayer = ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -180,9 +302,73 @@ class TVPlayerManager(private val context: Context) {
             _videoInfo.value = VideoInfo()
         }
 
+        resolveJob?.cancel()
+
+        // For streams that redirect to CDN or require ClearKey license pre-fetch (e.g. Star Plus HD)
+        if (channel.streamUrl.contains("alex4528.site") || !channel.drmLicenseUrl.isNullOrEmpty()) {
+            resolveJob = scope.launch(Dispatchers.IO) {
+                var targetStreamUrl = channel.streamUrl
+                var inlineDrmKeyJson: String? = null
+
+                // 1. Resolve redirect if needed
+                if (targetStreamUrl.contains("alex4528.site")) {
+                    try {
+                        val req = Request.Builder()
+                            .url(targetStreamUrl)
+                            .head()
+                            .build()
+                        directClient.newCall(req).execute().use { resp ->
+                            val loc = resp.header("Location")
+                            if (!loc.isNullOrEmpty()) {
+                                targetStreamUrl = loc
+                                val token = Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value
+                                if (!token.isNullOrEmpty()) {
+                                    activeHdneaToken = token
+                                    Log.d(TAG, "Resolved upfront stream URL to $loc and captured hdnea token")
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "HEAD resolve failed, will use direct URL: ${e.message}")
+                    }
+                }
+
+                // 2. Pre-fetch ClearKey license if license URL is provided
+                val licenseUrl = channel.drmLicenseUrl
+                if (!licenseUrl.isNullOrEmpty()) {
+                    try {
+                        val body = "{\"kids\":[]}".toRequestBody("application/json".toMediaType())
+                        val postReq = Request.Builder()
+                            .url(licenseUrl)
+                            .post(body)
+                            .build()
+                        sharedHttpClient.newCall(postReq).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                val json = resp.body?.string()
+                                if (!json.isNullOrEmpty() && json.contains("keys")) {
+                                    inlineDrmKeyJson = json
+                                    Log.d(TAG, "Pre-fetched ClearKey license successfully: $json")
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "ClearKey pre-fetch failed: ${e.message}")
+                    }
+                }
+
+                withContext(Dispatchers.Main) {
+                    executePlayback(channel, targetStreamUrl, inlineDrmKeyJson)
+                }
+            }
+        } else {
+            executePlayback(channel, channel.streamUrl, null)
+        }
+    }
+
+    private fun executePlayback(channel: Channel, resolvedStreamUrl: String, inlineDrmKeyJson: String?) {
         val player = exoPlayer ?: return
 
-        val streamUri = Uri.parse(channel.streamUrl)
+        val streamUri = Uri.parse(resolvedStreamUrl)
         val userAgent = channel.userAgent ?: DEFAULT_USER_AGENT
 
         val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)
@@ -190,8 +376,10 @@ class TVPlayerManager(private val context: Context) {
 
         val mediaItemBuilder = MediaItem.Builder().setUri(streamUri)
 
-        // Configure DRM if stream requires it (ClearKey, Widevine, PlayReady)
-        if (!channel.drmType.isNullOrEmpty() || !channel.drmLicenseUrl.isNullOrEmpty() || !channel.drmKey.isNullOrEmpty()) {
+        val effectiveKeyJson = inlineDrmKeyJson ?: channel.drmKey
+        val isDrmProtected = !channel.drmType.isNullOrEmpty() || !channel.drmLicenseUrl.isNullOrEmpty() || !effectiveKeyJson.isNullOrEmpty()
+
+        val drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider = if (isDrmProtected) {
             val typeStr = (channel.drmType ?: "").lowercase()
             val drmUuid = when {
                 typeStr.contains("widevine") -> C.WIDEVINE_UUID
@@ -202,36 +390,64 @@ class TVPlayerManager(private val context: Context) {
             val drmBuilder = MediaItem.DrmConfiguration.Builder(drmUuid)
             if (!channel.drmLicenseUrl.isNullOrEmpty()) {
                 drmBuilder.setLicenseUri(channel.drmLicenseUrl)
-            } else if (!channel.drmKey.isNullOrEmpty()) {
-                val key = channel.drmKey
-                if (key.startsWith("{")) {
-                    val base64Json = Base64.encodeToString(key.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                    drmBuilder.setLicenseUri(Uri.parse("data:application/json;base64,$base64Json"))
-                }
             }
-
             val reqHeaders = mutableMapOf<String, String>()
             reqHeaders["User-Agent"] = userAgent
             drmBuilder.setLicenseRequestHeaders(reqHeaders)
             drmBuilder.setMultiSession(true)
-
             mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
+
+            val drmCallback = object : androidx.media3.exoplayer.drm.MediaDrmCallback {
+                override fun executeProvisionRequest(
+                    uuid: java.util.UUID,
+                    request: androidx.media3.exoplayer.drm.ExoMediaDrm.ProvisionRequest
+                ): ByteArray {
+                    val defaultCb = androidx.media3.exoplayer.drm.HttpMediaDrmCallback(channel.drmLicenseUrl, dataSourceFactory)
+                    return defaultCb.executeProvisionRequest(uuid, request)
+                }
+
+                override fun executeKeyRequest(
+                    uuid: java.util.UUID,
+                    request: androidx.media3.exoplayer.drm.ExoMediaDrm.KeyRequest
+                ): ByteArray {
+                    if (!effectiveKeyJson.isNullOrEmpty() && effectiveKeyJson.contains("keys")) {
+                        Log.d(TAG, "Supplying pre-fetched ClearKey license directly to MediaDrm")
+                        return effectiveKeyJson.toByteArray(Charsets.UTF_8)
+                    }
+                    val defaultCb = androidx.media3.exoplayer.drm.HttpMediaDrmCallback(channel.drmLicenseUrl, dataSourceFactory)
+                    return defaultCb.executeKeyRequest(uuid, request)
+                }
+            }
+
+            val sessionManager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
+                .setUuidAndExoMediaDrmProvider(drmUuid, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .setMultiSession(true)
+                .build(drmCallback)
+
+            androidx.media3.exoplayer.drm.DrmSessionManagerProvider { sessionManager }
+        } else {
+            DefaultDrmSessionManagerProvider().apply {
+                setDrmHttpDataSourceFactory(dataSourceFactory)
+            }
         }
 
         val mediaItem = mediaItemBuilder.build()
 
         val mediaSource: MediaSource = when {
-            channel.streamUrl.contains(".m3u8", ignoreCase = true) -> {
+            resolvedStreamUrl.contains(".m3u8", ignoreCase = true) -> {
                 HlsMediaSource.Factory(dataSourceFactory)
                     .setAllowChunklessPreparation(true)
+                    .setDrmSessionManagerProvider(drmSessionManagerProvider)
                     .createMediaSource(mediaItem)
             }
-            channel.streamUrl.contains(".mpd", ignoreCase = true) -> {
+            resolvedStreamUrl.contains(".mpd", ignoreCase = true) -> {
                 DashMediaSource.Factory(dataSourceFactory)
+                    .setDrmSessionManagerProvider(drmSessionManagerProvider)
                     .createMediaSource(mediaItem)
             }
             else -> {
                 DefaultMediaSourceFactory(dataSourceFactory)
+                    .setDrmSessionManagerProvider(drmSessionManagerProvider)
                     .createMediaSource(mediaItem)
             }
         }
@@ -281,6 +497,7 @@ class TVPlayerManager(private val context: Context) {
     }
 
     fun release() {
+        resolveJob?.cancel()
         retryJob?.cancel()
         exoPlayer?.removeListener(playerListener)
         exoPlayer?.release()

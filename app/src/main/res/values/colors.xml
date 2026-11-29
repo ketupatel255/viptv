@@ -3,25 +3,28 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     
-    <!-- VIPTV Theme Colors -->
-    <color name="stb_bg_dark">#090D1A</color>
-    <color name="stb_surface">#121829</color>
-    <color name="stb_surface_overlay">#E60F172A</color>
-    <color name="stb_surface_transparent">#B30A0E1A</color>
+    <!-- VIPTV Theme Colors: Executive Midnight Charcoal & Sapphire Glass -->
+    <color name="stb_bg_dark">#080C17</color>
+    <color name="stb_surface">#0F172A</color>
+    <color name="stb_surface_overlay">#E60A0F1D</color>
+    <color name="stb_surface_transparent">#B3080D1A</color>
     
-    <!-- Accent Colors -->
-    <color name="stb_gold">#FFD700</color>
-    <color name="stb_gold_dark">#C5A000</color>
+    <!-- Professional Broadcast STB Accent Colors (Electric Cyan & Executive Royal Azure) -->
     <color name="stb_cyan">#00E5FF</color>
-    <color name="stb_neon_blue">#2979FF</color>
-    <color name="stb_live_red">#FF1744</color>
+    <color name="stb_accent_blue">#38BDF8</color>
+    <color name="stb_neon_blue">#0284C7</color>
+    <color name="stb_live_red">#EF4444</color>
     
-    <!-- Focus & Selection (Critical for TV D-Pad navigation!) -->
+    <!-- Replaced yellow/gold with professional electric sky blue / cyan -->
+    <color name="stb_gold">#00E5FF</color>
+    <color name="stb_gold_dark">#0284C7</color>
+    
+    <!-- Focus & Selection (Executive D-Pad Navigation) -->
     <color name="stb_focus_highlight">#3300E5FF</color>
     <color name="stb_focus_border">#00E5FF</color>
-    <color name="stb_focus_gold_border">#FFD700</color>
+    <color name="stb_focus_gold_border">#00E5FF</color>
     
-    <!-- Text Colors -->
+    <!-- Text Colors: Crisp Platinum & Polished Slate -->
     <color name="stb_text_primary">#F8FAFC</color>
     <color name="stb_text_secondary">#94A3B8</color>
     <color name="stb_text_muted">#64748B</color>

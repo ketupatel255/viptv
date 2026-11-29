@@ -7,7 +7,7 @@
         android:endColor="#FA05070F" />
     <stroke
         android:width="1.5dp"
-        android:color="#40FFD700" />
+        android:color="#4000E5FF" />
     <corners
         android:topLeftRadius="16dp"
         android:topRightRadius="16dp" />

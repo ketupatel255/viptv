@@ -18,7 +18,7 @@
         android:layout_width="54dp"
         android:layout_height="wrap_content"
         android:text="101"
-        android:textColor="@color/stb_gold"
+        android:textColor="@color/stb_cyan"
         android:textSize="18sp"
         android:textStyle="bold" />
 
@@ -51,6 +51,7 @@
         android:layout_width="24dp"
         android:layout_height="24dp"
         android:layout_marginStart="8dp"
-        android:src="@drawable/ic_star_outline" />
+        android:src="@drawable/ic_star_filled"
+        android:visibility="gone" />
 
 </LinearLayout>

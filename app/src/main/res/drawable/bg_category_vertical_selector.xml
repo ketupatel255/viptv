@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Focused by TV Remote D-Pad -->
+    <!-- Focused by TV Remote D-Pad (Executive STB Sapphire) -->
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:startColor="#66FFD700"
-                android:endColor="#2600E5FF" />
+                android:startColor="#E60284C7"
+                android:endColor="#B30EA5E9" />
             <stroke
                 android:width="2.5dp"
-                android:color="#FFD700" />
+                android:color="#00E5FF" />
             <corners android:radius="8dp" />
         </shape>
     </item>
     <!-- Selected Category -->
     <item android:state_selected="true">
         <shape android:shape="rectangle">
-            <solid android:color="#243252" />
+            <solid android:color="#1E293B" />
             <stroke
                 android:width="1.5dp"
                 android:color="#00E5FF" />
@@ -26,7 +26,7 @@
     <!-- Normal -->
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#0F1626" />
+            <solid android:color="#0A0F1D" />
             <corners android:radius="8dp" />
         </shape>
     </item>
