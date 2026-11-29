@@ -1,8 +1,8 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
+  "versionCode": 2,
+  "versionName": "1.0.1",
   "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.0.apk",
   "releaseDate": "2026-11-30",
-  "releaseNotes": "• Professional STB Cyan & Sapphire Theme\n• Star Plus HD MPD / ClearKey DRM stream support\n• DTH-speed instant channel zapping\n• Full-width Broadcast Info Bar and Quick Guide\n• Automatic OTA updates from GitHub",
+  "releaseNotes": "• New Executive STB Cyan & Sapphire Theme\n• Fixed Star Plus HD (169) MPD & ClearKey DRM streaming\n• DTH-grade 250ms instant channel zapping\n• Real-time OTA updates directly from GitHub\n• Enhanced stability & memory management",
   "mandatory": false
 }

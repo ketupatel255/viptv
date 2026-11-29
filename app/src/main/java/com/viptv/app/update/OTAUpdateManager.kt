@@ -22,6 +22,7 @@ class OTAUpdateManager(private val context: Context) {
     companion object {
         private const val TAG = "OTAUpdateManager"
         const val VERSION_URL = "https://raw.githubusercontent.com/ketupatel255/viptv/main/version.json"
+        const val GITHUB_API_URL = "https://api.github.com/repos/ketupatel255/viptv/contents/version.json"
     }
 
     private val httpClient = OkHttpClient.Builder()
@@ -64,20 +65,58 @@ class OTAUpdateManager(private val context: Context) {
 
     suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
         try {
-            // Append timestamp to prevent aggressive caching
+            var jsonString: String? = null
+
+            // 1. Try fetching directly from raw.githubusercontent.com
             val urlWithTimestamp = "$VERSION_URL?t=${System.currentTimeMillis()}"
             val request = Request.Builder()
                 .url(urlWithTimestamp)
                 .header("Cache-Control", "no-cache")
+                .header("User-Agent", "VIPTV-App")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                Log.w(TAG, "Failed to fetch version.json, response code: ${response.code}")
+            try {
+                val response = httpClient.newCall(request).execute()
+                if (response.isSuccessful) {
+                    jsonString = response.body?.string()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "raw.githubusercontent fetch failed: ${e.message}")
+            }
+
+            // 2. Fallback to GitHub REST API (always real-time, no CDN delay)
+            if (jsonString.isNullOrEmpty()) {
+                try {
+                    val apiReq = Request.Builder()
+                        .url(GITHUB_API_URL)
+                        .header("Accept", "application/vnd.github.v3+json")
+                        .header("User-Agent", "VIPTV-App")
+                        .build()
+                    val apiResp = httpClient.newCall(apiReq).execute()
+                    if (apiResp.isSuccessful) {
+                        val body = apiResp.body?.string()
+                        if (!body.isNullOrEmpty()) {
+                            val apiObj = JSONObject(body)
+                            val base64Content = apiObj.optString("content", "")
+                                .replace("\n", "")
+                                .replace("\r", "")
+                            if (base64Content.isNotEmpty()) {
+                                val decodedBytes = android.util.Base64.decode(base64Content, android.util.Base64.DEFAULT)
+                                jsonString = String(decodedBytes, Charsets.UTF_8)
+                                Log.d(TAG, "Successfully fetched version.json via GitHub API fallback")
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "GitHub API fallback failed: ${e.message}")
+                }
+            }
+
+            if (jsonString.isNullOrEmpty()) {
+                Log.w(TAG, "Unable to fetch version.json from either raw CDN or GitHub API")
                 return@withContext null
             }
 
-            val jsonString = response.body?.string() ?: return@withContext null
             val json = JSONObject(jsonString)
 
             val remoteVersionCode = json.optInt("versionCode", 1)
