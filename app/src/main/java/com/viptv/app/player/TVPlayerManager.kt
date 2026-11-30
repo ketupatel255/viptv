@@ -77,9 +77,23 @@ class TVPlayerManager(private val context: Context) {
     private var retryCount = 0
     private val maxRetries = 3
 
-    // Active auth token (__hdnea__) for Jio CDN / Akamai streams (e.g. Star Plus HD)
+    // Active auth tokens for Jio, Hotstar, and custom IPTV streams
     @Volatile
     private var activeHdneaToken: String? = null
+
+    @Volatile
+    private var activeHdntlToken: String? = null
+
+    @Volatile
+    private var activeChannelCookie: String? = null
+
+    private val activeCustomHeaders = ConcurrentHashMap<String, String>()
+
+    data class ParsedStreamInfo(
+        val cleanUrl: String,
+        val cookie: String? = null,
+        val headers: Map<String, String> = emptyMap()
+    )
 
     // In-memory cookie jar to retain session cookies per host
     private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
@@ -92,78 +106,131 @@ class TVPlayerManager(private val context: Context) {
                 activeHdneaToken = it.value
                 Log.d(TAG, "Saved __hdnea__ cookie from ${url.host}")
             }
+            cookies.firstOrNull { it.name == "hdntl" }?.let {
+                activeHdntlToken = it.value
+                Log.d(TAG, "Saved hdntl cookie from ${url.host}")
+            }
         }
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
             val list = mutableListOf<Cookie>()
             cookieStore[url.host]?.let { list.addAll(it) }
-            val token = activeHdneaToken
-            if (!token.isNullOrEmpty() && (url.host.contains("jio.com") || url.encodedPath.contains("bpk-tv"))) {
-                val pureToken = if (token.startsWith("__hdnea__=")) token.substringAfter("__hdnea__=") else token
+            val host = url.host.lowercase(java.util.Locale.US)
+
+            val hdnea = activeHdneaToken
+            if (!hdnea.isNullOrEmpty() && (host.contains("jio.com") || url.encodedPath.contains("bpk-tv"))) {
+                val pureToken = if (hdnea.startsWith("__hdnea__=")) hdnea.substringAfter("__hdnea__=") else hdnea
                 if (list.none { it.name == "__hdnea__" }) {
-                    list.add(
-                        Cookie.Builder()
-                            .domain(url.host)
-                            .name("__hdnea__")
-                            .value(pureToken)
-                            .path("/")
-                            .build()
-                    )
+                    list.add(Cookie.Builder().domain(url.host).name("__hdnea__").value(pureToken).path("/").build())
                 }
             }
+
+            val hdntl = activeHdntlToken
+            if (!hdntl.isNullOrEmpty() && (host.contains("hotstar.com") || host.contains("startv") || host.contains("akamai"))) {
+                val pureToken = if (hdntl.startsWith("hdntl=")) hdntl.substringAfter("hdntl=") else hdntl
+                if (list.none { it.name == "hdntl" }) {
+                    list.add(Cookie.Builder().domain(url.host).name("hdntl").value(pureToken).path("/").build())
+                }
+            }
+
             return list
         }
     }
 
-    // Interceptor to inject __hdnea__ cookie and query parameters into all chunk / manifest requests
-    private val jioAuthInterceptor = okhttp3.Interceptor { chain ->
+    // Interceptor to inject cookies, headers, and dynamic query tokens into all chunk / manifest requests
+    private val authAndCookieInterceptor = okhttp3.Interceptor { chain ->
         var request = chain.request()
 
-        // 1. If incoming request has __hdnea__ in query, capture it
+        // 1. Capture dynamic tokens from query parameters
         request.url.queryParameter("__hdnea__")?.let {
             activeHdneaToken = it
         }
+        request.url.queryParameter("hdntl")?.let {
+            activeHdntlToken = it
+        }
 
-        // 2. If requesting Jio CDN or bpk-tv chunk/manifest, ensure __hdnea__ is injected
-        val host = request.url.host
+        val host = request.url.host.lowercase(java.util.Locale.US)
         val path = request.url.encodedPath
-        val isJioCdn = host.contains("jio.com") || path.contains("bpk-tv")
-        val token = activeHdneaToken
+        val isJio = host.contains("jio.com") || path.contains("bpk-tv")
+        val isHotstar = host.contains("hotstar.com") || host.contains("startv") || host.contains("akamaized")
 
-        if (isJioCdn && !token.isNullOrEmpty()) {
-            val pureToken = if (token.startsWith("__hdnea__=")) token.substringAfter("__hdnea__=") else token
-            val reqBuilder = request.newBuilder()
-            reqBuilder.header("Cookie", "__hdnea__=$pureToken")
+        val reqBuilder = request.newBuilder()
+        var modified = false
 
+        // 2. Build and inject Cookie header
+        val existingCookie = request.header("Cookie") ?: ""
+        val cookieParts = mutableListOf<String>()
+
+        val hdnea = activeHdneaToken
+        if (isJio && !hdnea.isNullOrEmpty() && !existingCookie.contains("__hdnea__")) {
+            val pure = if (hdnea.startsWith("__hdnea__=")) hdnea.substringAfter("__hdnea__=") else hdnea
+            cookieParts.add("__hdnea__=$pure")
             if (request.url.queryParameter("__hdnea__") == null) {
-                val newUrl = request.url.newBuilder()
-                    .addQueryParameter("__hdnea__", pureToken)
-                    .build()
-                reqBuilder.url(newUrl)
+                reqBuilder.url(request.url.newBuilder().addQueryParameter("__hdnea__", pure).build())
             }
+        }
+
+        val hdntl = activeHdntlToken
+        if ((isHotstar || !hdntl.isNullOrEmpty()) && !hdntl.isNullOrEmpty() && !existingCookie.contains("hdntl=")) {
+            val pure = if (hdntl.startsWith("hdntl=")) hdntl.substringAfter("hdntl=") else hdntl
+            cookieParts.add("hdntl=$pure")
+            if (request.url.queryParameter("hdntl") == null) {
+                reqBuilder.url(request.url.newBuilder().addQueryParameter("hdntl", pure).build())
+            }
+        }
+
+        val chanCookie = activeChannelCookie
+        if (!chanCookie.isNullOrEmpty()) {
+            chanCookie.split(";").map { it.trim() }.forEach { part ->
+                val key = part.substringBefore("=")
+                if (key.isNotEmpty() && !existingCookie.contains("$key=") && !cookieParts.any { it.startsWith("$key=") }) {
+                    cookieParts.add(part)
+                }
+            }
+        }
+
+        if (cookieParts.isNotEmpty()) {
+            val finalCookie = if (existingCookie.isNotEmpty()) {
+                "$existingCookie; " + cookieParts.joinToString("; ")
+            } else {
+                cookieParts.joinToString("; ")
+            }
+            reqBuilder.header("Cookie", finalCookie)
+            modified = true
+        }
+
+        // 3. Inject any custom headers (e.g. Referer, Origin)
+        for ((k, v) in activeCustomHeaders) {
+            if (request.header(k) == null) {
+                reqBuilder.header(k, v)
+                modified = true
+            }
+        }
+
+        if (modified) {
             request = reqBuilder.build()
         }
 
         val response = chain.proceed(request)
 
-        // 3. Inspect Location header in 302 redirects
+        // 4. Capture tokens from Location redirects
         val loc = response.header("Location")
-        if (!loc.isNullOrEmpty() && loc.contains("__hdnea__=")) {
-            val extracted = Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value
-            if (!extracted.isNullOrEmpty()) {
-                activeHdneaToken = extracted
-                Log.d(TAG, "Captured __hdnea__ from redirect Location: $extracted")
+        if (!loc.isNullOrEmpty()) {
+            if (loc.contains("__hdnea__=")) {
+                Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value?.let { activeHdneaToken = it }
+            }
+            if (loc.contains("hdntl=")) {
+                Regex("hdntl=([^&\\s]+)").find(loc)?.groups?.get(1)?.value?.let { activeHdntlToken = it }
             }
         }
 
-        // 4. Inspect Set-Cookie headers
+        // 5. Capture tokens from Set-Cookie headers
         response.headers("Set-Cookie").forEach { cookieStr ->
             if (cookieStr.contains("__hdnea__=")) {
-                val extracted = Regex("__hdnea__=([^;\\s]+)").find(cookieStr)?.groups?.get(1)?.value
-                if (!extracted.isNullOrEmpty()) {
-                    activeHdneaToken = extracted
-                    Log.d(TAG, "Captured __hdnea__ from Set-Cookie: $extracted")
-                }
+                Regex("__hdnea__=([^;\\s]+)").find(cookieStr)?.groups?.get(1)?.value?.let { activeHdneaToken = it }
+            }
+            if (cookieStr.contains("hdntl=")) {
+                Regex("hdntl=([^;\\s]+)").find(cookieStr)?.groups?.get(1)?.value?.let { activeHdntlToken = it }
             }
         }
 
@@ -178,8 +245,8 @@ class TVPlayerManager(private val context: Context) {
         .readTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .cookieJar(cookieJar)
-        .addInterceptor(jioAuthInterceptor)
-        .addNetworkInterceptor(jioAuthInterceptor)
+        .addInterceptor(authAndCookieInterceptor)
+        .addNetworkInterceptor(authAndCookieInterceptor)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -312,6 +379,67 @@ class TVPlayerManager(private val context: Context) {
         }
     }
 
+    private fun parseStreamUrlAndHeaders(rawUrl: String): ParsedStreamInfo {
+        var url = rawUrl.trim()
+        val headers = mutableMapOf<String, String>()
+        var cookie: String? = null
+
+        // Check for pipe delimiters: "&|", "|", "&%7C", "%7C"
+        val delimiters = listOf("&|", "|", "&%7C", "%7C")
+        var foundIdx = -1
+        var foundDelim = ""
+        for (d in delimiters) {
+            val idx = url.indexOf(d)
+            if (idx != -1 && (foundIdx == -1 || idx < foundIdx)) {
+                foundIdx = idx
+                foundDelim = d
+            }
+        }
+
+        if (foundIdx != -1) {
+            val headersPart = url.substring(foundIdx + foundDelim.length)
+            url = url.substring(0, foundIdx)
+
+            val pairs = headersPart.split("&")
+            for (pair in pairs) {
+                if (pair.contains("=")) {
+                    val eqIdx = pair.indexOf("=")
+                    val key = pair.substring(0, eqIdx).trim()
+                    val value = pair.substring(eqIdx + 1).trim()
+                    val lowerKey = key.lowercase(java.util.Locale.US)
+                    if (lowerKey == "cookie" || lowerKey == "http-cookie" || lowerKey == "%7c" || lowerKey == "|") {
+                        cookie = if (cookie.isNullOrEmpty()) value else "$cookie; $value"
+                    } else if (lowerKey == "user-agent" || lowerKey == "http-user-agent") {
+                        headers["User-Agent"] = value
+                    } else if (lowerKey == "referer" || lowerKey == "http-referrer") {
+                        headers["Referer"] = value
+                    } else if (lowerKey == "origin" || lowerKey == "http-origin") {
+                        headers["Origin"] = value
+                    } else if (key.isNotEmpty() && value.isNotEmpty()) {
+                        headers[key] = value
+                    }
+                }
+            }
+        }
+
+        // Also check if query params contain hdntl or __hdnea__
+        try {
+            val parsed = Uri.parse(url)
+            parsed.getQueryParameter("hdntl")?.let {
+                if (cookie == null || !cookie.contains("hdntl=")) {
+                    cookie = if (cookie.isNullOrEmpty()) "hdntl=$it" else "$cookie; hdntl=$it"
+                }
+            }
+            parsed.getQueryParameter("__hdnea__")?.let {
+                if (cookie == null || !cookie.contains("__hdnea__=")) {
+                    cookie = if (cookie.isNullOrEmpty()) "__hdnea__=$it" else "$cookie; __hdnea__=$it"
+                }
+            }
+        } catch (_: Exception) {}
+
+        return ParsedStreamInfo(cleanUrl = url, cookie = cookie, headers = headers)
+    }
+
     fun playChannel(channel: Channel, isRetry: Boolean = false) {
         currentChannel = channel
         if (!isRetry) {
@@ -323,20 +451,42 @@ class TVPlayerManager(private val context: Context) {
 
         resolveJob?.cancel()
 
-        // For streams that redirect to CDN or require ClearKey license pre-fetch (e.g. Star Plus HD)
-        if (channel.streamUrl.contains("alex4528.site") || !channel.drmLicenseUrl.isNullOrEmpty()) {
+        val streamInfo = parseStreamUrlAndHeaders(channel.streamUrl)
+
+        // Reset and populate active tokens & cookies for the interceptor
+        activeHdneaToken = null
+        activeHdntlToken = null
+        activeChannelCookie = streamInfo.cookie
+        activeCustomHeaders.clear()
+        activeCustomHeaders.putAll(streamInfo.headers)
+
+        // Capture tokens from clean URL if present
+        try {
+            val parsed = Uri.parse(streamInfo.cleanUrl)
+            parsed.getQueryParameter("hdntl")?.let { activeHdntlToken = it }
+            parsed.getQueryParameter("__hdnea__")?.let { activeHdneaToken = it }
+        } catch (_: Exception) {}
+
+        val isRedirectSource = streamInfo.cleanUrl.contains("alex4528.site")
+        val hasDrmLicense = !channel.drmLicenseUrl.isNullOrEmpty()
+
+        if (isRedirectSource || hasDrmLicense) {
             resolveJob = scope.launch(Dispatchers.IO) {
-                var targetStreamUrl = channel.streamUrl
+                var targetStreamUrl = streamInfo.cleanUrl
                 var inlineDrmKeyJson: String? = null
+                val userAgent = channel.userAgent ?: streamInfo.headers["User-Agent"] ?: DEFAULT_USER_AGENT
 
                 // 1. Resolve redirect if needed
-                if (targetStreamUrl.contains("alex4528.site")) {
+                if (isRedirectSource) {
                     try {
-                        val req = Request.Builder()
+                        val reqBuilder = Request.Builder()
                             .url(targetStreamUrl)
                             .head()
-                            .build()
-                        directClient.newCall(req).execute().use { resp ->
+                            .header("User-Agent", userAgent)
+                        if (!streamInfo.cookie.isNullOrEmpty()) {
+                            reqBuilder.header("Cookie", streamInfo.cookie)
+                        }
+                        directClient.newCall(reqBuilder.build()).execute().use { resp ->
                             val loc = resp.header("Location")
                             if (!loc.isNullOrEmpty()) {
                                 targetStreamUrl = loc
@@ -360,6 +510,8 @@ class TVPlayerManager(private val context: Context) {
                         val postReq = Request.Builder()
                             .url(licenseUrl)
                             .post(body)
+                            .header("User-Agent", userAgent)
+                            .header("Content-Type", "application/json")
                             .build()
                         sharedHttpClient.newCall(postReq).execute().use { resp ->
                             if (resp.isSuccessful) {
@@ -376,11 +528,11 @@ class TVPlayerManager(private val context: Context) {
                 }
 
                 withContext(Dispatchers.Main) {
-                    executePlayback(channel, targetStreamUrl, inlineDrmKeyJson)
+                    executePlayback(channel, targetStreamUrl, inlineDrmKeyJson, streamInfo)
                 }
             }
         } else {
-            executePlayback(channel, channel.streamUrl, null)
+            executePlayback(channel, streamInfo.cleanUrl, null, streamInfo)
         }
     }
 
@@ -415,14 +567,29 @@ class TVPlayerManager(private val context: Context) {
         }
     }
 
-    private fun executePlayback(channel: Channel, resolvedStreamUrl: String, inlineDrmKeyJson: String?) {
+    private fun executePlayback(
+        channel: Channel,
+        resolvedStreamUrl: String,
+        inlineDrmKeyJson: String?,
+        streamInfo: ParsedStreamInfo
+    ) {
         val player = exoPlayer ?: return
 
         val streamUri = Uri.parse(resolvedStreamUrl)
-        val userAgent = channel.userAgent ?: DEFAULT_USER_AGENT
+        val userAgent = channel.userAgent ?: streamInfo.headers["User-Agent"] ?: DEFAULT_USER_AGENT
+
+        val defaultRequestProps = mutableMapOf<String, String>()
+        defaultRequestProps["User-Agent"] = userAgent
+        if (!streamInfo.cookie.isNullOrEmpty()) {
+            defaultRequestProps["Cookie"] = streamInfo.cookie
+        }
+        for ((k, v) in streamInfo.headers) {
+            defaultRequestProps[k] = v
+        }
 
         val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)
             .setUserAgent(userAgent)
+            .setDefaultRequestProperties(defaultRequestProps)
 
         val mediaItemBuilder = MediaItem.Builder().setUri(streamUri)
 
@@ -441,7 +608,7 @@ class TVPlayerManager(private val context: Context) {
         val isDrmProtected = !channel.drmType.isNullOrEmpty() || !channel.drmLicenseUrl.isNullOrEmpty() || !effectiveKeyJson.isNullOrEmpty()
 
         val drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider = if (isDrmProtected) {
-            val typeStr = (channel.drmType ?: "").lowercase()
+            val typeStr = (channel.drmType ?: "").lowercase(java.util.Locale.US)
             val drmUuid = when {
                 typeStr.contains("widevine") -> C.WIDEVINE_UUID
                 typeStr.contains("playready") -> C.PLAYREADY_UUID
@@ -456,6 +623,10 @@ class TVPlayerManager(private val context: Context) {
             }
             val reqHeaders = mutableMapOf<String, String>()
             reqHeaders["User-Agent"] = userAgent
+            reqHeaders["Content-Type"] = "application/json"
+            if (!streamInfo.cookie.isNullOrEmpty()) {
+                reqHeaders["Cookie"] = streamInfo.cookie
+            }
             drmBuilder.setLicenseRequestHeaders(reqHeaders)
             drmBuilder.setMultiSession(true)
             mediaItemBuilder.setDrmConfiguration(drmBuilder.build())

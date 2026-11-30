@@ -19,6 +19,8 @@ object M3UParser {
     private val TVG_LOGO_PATTERN = Pattern.compile("tvg-logo\\s*=\\s*\"([^\"]*)\"|tvg-logo\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
     private val GROUP_TITLE_PATTERN = Pattern.compile("group-title\\s*=\\s*\"([^\"]*)\"|group-title\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
     private val USER_AGENT_PATTERN = Pattern.compile("(?:http-user-agent|user-agent)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"User-Agent\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
+    private val COOKIE_PATTERN = Pattern.compile("(?:http-cookie|cookie)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"Cookie\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
+    private val REFERRER_PATTERN = Pattern.compile("(?:http-referrer|referrer|referer)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"Referer\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
     private val LICENSE_TYPE_PATTERN = Pattern.compile("license_type\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
     private val LICENSE_KEY_PATTERN = Pattern.compile("license_key\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
@@ -40,6 +42,8 @@ object M3UParser {
         var currentGroup = "General"
         var currentName = ""
         var currentUserAgent: String? = null
+        var currentCookie: String? = null
+        var currentReferrer: String? = null
         var currentDrmType: String? = null
         var currentDrmLicenseUrl: String? = null
         var currentDrmKey: String? = null
@@ -75,12 +79,19 @@ object M3UParser {
                     } else {
                         "Channel $channelNumber"
                     }
-                } else if (line.startsWith("#EXTVLCOPT:", ignoreCase = true)) {
+                } else if (line.startsWith("#EXTVLCOPT:", ignoreCase = true) || line.startsWith("#KODIPROP:", ignoreCase = true)) {
                     val ua = extractAttribute(USER_AGENT_PATTERN, line)
                     if (ua.isNotEmpty()) {
                         currentUserAgent = ua
                     }
-                } else if (line.startsWith("#KODIPROP:", ignoreCase = true)) {
+                    val cookie = extractAttribute(COOKIE_PATTERN, line)
+                    if (cookie.isNotEmpty()) {
+                        currentCookie = cookie
+                    }
+                    val ref = extractAttribute(REFERRER_PATTERN, line)
+                    if (ref.isNotEmpty()) {
+                        currentReferrer = ref
+                    }
                     val type = extractAttribute(LICENSE_TYPE_PATTERN, line)
                     if (type.isNotEmpty()) {
                         currentDrmType = type
@@ -96,6 +107,24 @@ object M3UParser {
                 } else if (!line.startsWith("#")) {
                     // Valid stream URL
                     if (line.startsWith("http://") || line.startsWith("https://") || line.startsWith("rtmp://")) {
+                        var streamUrl = line
+
+                        // Append any extracted cookies or referrers as pipe headers if not already in URL
+                        val extraHeaders = mutableListOf<String>()
+                        if (!currentCookie.isNullOrEmpty() && !streamUrl.contains("cookie=", ignoreCase = true)) {
+                            extraHeaders.add("cookie=$currentCookie")
+                        }
+                        if (!currentReferrer.isNullOrEmpty() && !streamUrl.contains("referer=", ignoreCase = true)) {
+                            extraHeaders.add("referer=$currentReferrer")
+                        }
+                        if (extraHeaders.isNotEmpty()) {
+                            streamUrl = if (streamUrl.contains("|")) {
+                                "$streamUrl&${extraHeaders.joinToString("&")}"
+                            } else {
+                                "$streamUrl|${extraHeaders.joinToString("&")}"
+                            }
+                        }
+
                         val cleanName = if (currentName.isNotEmpty()) currentName else "Channel $channelNumber"
                         val channel = Channel(
                             channelNumber = channelNumber,
@@ -103,7 +132,7 @@ object M3UParser {
                             tvgId = currentTvgId,
                             logoUrl = currentLogoUrl,
                             group = currentGroup,
-                            streamUrl = line,
+                            streamUrl = streamUrl,
                             userAgent = currentUserAgent,
                             drmType = currentDrmType,
                             drmLicenseUrl = currentDrmLicenseUrl,
@@ -119,6 +148,8 @@ object M3UParser {
                         currentLogoUrl = ""
                         currentName = ""
                         currentUserAgent = null
+                        currentCookie = null
+                        currentReferrer = null
                         currentDrmType = null
                         currentDrmLicenseUrl = null
                         currentDrmKey = null
