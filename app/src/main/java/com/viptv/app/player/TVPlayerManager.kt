@@ -45,6 +45,23 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
+private object PlayerIPv4FirstDns : okhttp3.Dns {
+    override fun lookup(hostname: String): List<java.net.InetAddress> {
+        return try {
+            val addresses = okhttp3.Dns.SYSTEM.lookup(hostname)
+            addresses.sortedWith { a, b ->
+                when {
+                    a is java.net.Inet4Address && b !is java.net.Inet4Address -> -1
+                    a !is java.net.Inet4Address && b is java.net.Inet4Address -> 1
+                    else -> 0
+                }
+            }
+        } catch (e: Exception) {
+            okhttp3.Dns.SYSTEM.lookup(hostname)
+        }
+    }
+}
+
 class TVPlayerManager(private val context: Context) {
 
     companion object {
@@ -155,9 +172,10 @@ class TVPlayerManager(private val context: Context) {
 
     // Shared OkHttpClient with connection pooling to eliminate TLS handshake latency across channels
     private val sharedHttpClient = OkHttpClient.Builder()
+        .dns(PlayerIPv4FirstDns)
         .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .cookieJar(cookieJar)
         .addInterceptor(jioAuthInterceptor)
@@ -168,8 +186,9 @@ class TVPlayerManager(private val context: Context) {
 
     // Client without auto-redirects for fast HEAD resolution
     private val directClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
+        .dns(PlayerIPv4FirstDns)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
@@ -365,6 +384,37 @@ class TVPlayerManager(private val context: Context) {
         }
     }
 
+    private fun hexToClearKeyJson(hexPair: String): String? {
+        val parts = hexPair.trim().split(":")
+        if (parts.size != 2) return null
+        val kidHex = parts[0].trim().replace("-", "")
+        val keyHex = parts[1].trim().replace("-", "")
+        if (kidHex.length != 32 || keyHex.length != 32) return null
+
+        fun hexToBytes(hex: String): ByteArray {
+            val len = hex.length
+            val data = ByteArray(len / 2)
+            var i = 0
+            while (i < len) {
+                data[i / 2] = ((Character.digit(hex[i], 16) shl 4) + Character.digit(hex[i + 1], 16)).toByte()
+                i += 2
+            }
+            return data
+        }
+
+        return try {
+            val kidBytes = hexToBytes(kidHex)
+            val keyBytes = hexToBytes(keyHex)
+
+            val kidB64 = android.util.Base64.encodeToString(kidBytes, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+            val keyB64 = android.util.Base64.encodeToString(keyBytes, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+
+            """{"keys":[{"kty":"oct","k":"$keyB64","kid":"$kidB64"}],"type":"temporary"}"""
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun executePlayback(channel: Channel, resolvedStreamUrl: String, inlineDrmKeyJson: String?) {
         val player = exoPlayer ?: return
 
@@ -376,7 +426,18 @@ class TVPlayerManager(private val context: Context) {
 
         val mediaItemBuilder = MediaItem.Builder().setUri(streamUri)
 
-        val effectiveKeyJson = inlineDrmKeyJson ?: channel.drmKey
+        val effectiveKeyJson = if (!inlineDrmKeyJson.isNullOrEmpty()) {
+            inlineDrmKeyJson
+        } else if (!channel.drmKey.isNullOrEmpty()) {
+            if (channel.drmKey.contains(":")) {
+                hexToClearKeyJson(channel.drmKey) ?: channel.drmKey
+            } else {
+                channel.drmKey
+            }
+        } else {
+            null
+        }
+
         val isDrmProtected = !channel.drmType.isNullOrEmpty() || !channel.drmLicenseUrl.isNullOrEmpty() || !effectiveKeyJson.isNullOrEmpty()
 
         val drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider = if (isDrmProtected) {
@@ -390,6 +451,8 @@ class TVPlayerManager(private val context: Context) {
             val drmBuilder = MediaItem.DrmConfiguration.Builder(drmUuid)
             if (!channel.drmLicenseUrl.isNullOrEmpty()) {
                 drmBuilder.setLicenseUri(channel.drmLicenseUrl)
+            } else {
+                drmBuilder.setLicenseUri(android.net.Uri.EMPTY)
             }
             val reqHeaders = mutableMapOf<String, String>()
             reqHeaders["User-Agent"] = userAgent
@@ -411,11 +474,14 @@ class TVPlayerManager(private val context: Context) {
                     request: androidx.media3.exoplayer.drm.ExoMediaDrm.KeyRequest
                 ): ByteArray {
                     if (!effectiveKeyJson.isNullOrEmpty() && effectiveKeyJson.contains("keys")) {
-                        Log.d(TAG, "Supplying pre-fetched ClearKey license directly to MediaDrm")
+                        Log.d(TAG, "Supplying ClearKey license directly to MediaDrm")
                         return effectiveKeyJson.toByteArray(Charsets.UTF_8)
                     }
-                    val defaultCb = androidx.media3.exoplayer.drm.HttpMediaDrmCallback(channel.drmLicenseUrl, dataSourceFactory)
-                    return defaultCb.executeKeyRequest(uuid, request)
+                    if (!channel.drmLicenseUrl.isNullOrEmpty()) {
+                        val defaultCb = androidx.media3.exoplayer.drm.HttpMediaDrmCallback(channel.drmLicenseUrl, dataSourceFactory)
+                        return defaultCb.executeKeyRequest(uuid, request)
+                    }
+                    return ByteArray(0)
                 }
             }
 

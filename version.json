@@ -1,8 +1,8 @@
 {
-  "versionCode": 6,
-  "versionName": "1.0.5",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.5.apk",
+  "versionCode": 7,
+  "versionName": "1.0.6",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.6.apk",
   "releaseDate": "2026-11-30",
-  "releaseNotes": "• Multi-Provider Support in Settings (OTT Navigator Style)\n• Built-in VIPTV Main Provider is Protected (Locked from edit/delete, toggleable)\n• Add, Edit, Delete and Enable/Disable Custom M3U Playlists\n• Real-Time Dish TV XMLTV EPG Support with Live Schedules\n• Instant 0ms Provider Channel Filtering & Background Auto-Sync",
+  "releaseNotes": "• IPv4-first fast connection to solve Cloudflare/CDN playlist hangs\n• Full ClearKey hex key (KID:KEY) to W3C ClearKey JSON conversion for instant DASH decryption\n• Always accessible Settings from No Signal screen & Channel Guide even with 0 channels\n• High-volume playlist streaming (>2,200 channels) with chunked Room DB batching\n• Robust M3U attribute parsing for unquoted/quoted tags and multiple KODIPROP directives",
   "mandatory": false
 }

@@ -14,14 +14,37 @@ import com.viptv.app.data.model.EPGProgram
 import com.viptv.app.data.model.Provider
 import com.viptv.app.data.parser.M3UParser
 import com.viptv.app.data.parser.XMLTVParser
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.InputStream
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
+
+private object IPv4FirstDns : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        return try {
+            val addresses = Dns.SYSTEM.lookup(hostname)
+            addresses.sortedWith { a, b ->
+                when {
+                    a is Inet4Address && b !is Inet4Address -> -1
+                    a !is Inet4Address && b is Inet4Address -> 1
+                    else -> 0
+                }
+            }
+        } catch (e: Exception) {
+            Dns.SYSTEM.lookup(hostname)
+        }
+    }
+}
 
 class ChannelRepository(
     private val context: Context,
@@ -34,8 +57,14 @@ class ChannelRepository(
         context.getSharedPreferences("viptv_preferences", Context.MODE_PRIVATE)
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .dns(IPv4FirstDns)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .protocols(listOf(Protocol.HTTP_1_1))
         .build()
 
     companion object {
@@ -197,10 +226,10 @@ class ChannelRepository(
             }
         }
 
-        // 3. Pre-cache logos of existing channels from disk
+        // 3. Pre-cache logos of first 50 channels from disk to avoid startup network contention
         val existing = channelDao.getAllChannelsSync()
         if (existing.isNotEmpty()) {
-            precacheChannelLogos(existing)
+            precacheChannelLogos(existing.take(50))
         }
 
         // 4. If EPG programs count is 0, trigger initial EPG sync
@@ -261,8 +290,9 @@ class ChannelRepository(
             Log.d(TAG, "Syncing provider '${provider.name}' from: ${provider.m3uUrl}")
             val request = Request.Builder()
                 .url(provider.m3uUrl)
-                .header("User-Agent", "VIPTV-AndroidTV/1.0")
-                .header("Cache-Control", "no-cache")
+                .header("User-Agent", "OTT Navigator/1.6.8.5 (Linux; Android 11; TV)")
+                .header("Accept", "*/*")
+                .header("Connection", "close")
                 .build()
 
             val response = httpClient.newCall(request).execute()
@@ -271,25 +301,63 @@ class ChannelRepository(
                 return@withContext
             }
 
-            val content = response.body?.string()
-            if (content.isNullOrEmpty()) {
+            val finalUrl = response.request.url.toString()
+            if (finalUrl.contains("t.me") || finalUrl.contains("telegram.org")) {
+                Log.w(TAG, "Provider '${provider.name}' redirected to Telegram ($finalUrl). Aborting sync.")
+                return@withContext
+            }
+
+            val body = response.body
+            if (body == null) {
                 Log.w(TAG, "Empty body returned for provider '${provider.name}'")
                 return@withContext
             }
 
+            val bytes = body.bytes()
+            if (bytes.isEmpty()) {
+                Log.w(TAG, "Empty byte content for provider '${provider.name}'")
+                return@withContext
+            }
+
+            // Check if returned content is HTML (e.g. Telegram / Cloudflare error page)
+            val sample = String(bytes.take(256).toByteArray(), Charsets.UTF_8).trim()
+            if (!sample.startsWith("#EXTM3U") && !sample.contains("#EXTINF") && (sample.startsWith("<") || sample.contains("<html", ignoreCase = true))) {
+                Log.w(TAG, "Provider '${provider.name}' returned HTML webpage instead of M3U playlist. Sample: ${sample.take(80)}")
+                return@withContext
+            }
+
+            // Save to disk cache for fast instant startup and offline recovery
+            try {
+                val cacheFileName = if (provider.isMain) CACHE_FILE_NAME else "cached_provider_${provider.id}.m3u"
+                val cacheFile = File(context.filesDir, cacheFileName)
+                cacheFile.writeBytes(bytes)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed writing cache file for provider ${provider.id}: ${e.message}")
+            }
+
             // Calculate starting channel number for this provider:
-            // Main provider: 101. Custom providers: based on provider ID (e.g. 201, 301) or next available block
+            // Main provider: 101.
+            // Custom providers: reuse existing starting channel number if already populated,
+            // or assign the next clean 100 block based on other providers.
             val startingChannelNumber = if (provider.isMain) {
                 101
             } else {
-                ((provider.id.toInt() + 1) * 100) + 1
+                val existingChannels = channelDao.getChannelsForProvider(provider.id)
+                val existingStart = existingChannels.minOfOrNull { it.channelNumber }
+                if (existingStart != null && existingStart > 0) {
+                    existingStart
+                } else {
+                    val otherMax = channelDao.getAllChannelsSync().filter { it.providerId != provider.id }.maxOfOrNull { it.channelNumber } ?: 100
+                    ((otherMax / 100) + 1) * 100 + 1
+                }
             }
 
             val result = M3UParser.parsePlaylist(
-                inputStream = content.byteInputStream(),
+                inputStream = bytes.inputStream(),
                 startingChannelNumber = startingChannelNumber,
                 providerId = provider.id
             )
+
             val remoteChannels = result.channels
 
             if (remoteChannels.isNotEmpty()) {
@@ -310,24 +378,18 @@ class ChannelRepository(
                 providerDao.updateProviderStats(provider.id, updatedChannels.size, System.currentTimeMillis())
                 Log.d(TAG, "Successfully synced ${updatedChannels.size} channels for '${provider.name}'")
 
-                // If this is the main provider, also update cached_tv.m3u
-                if (provider.isMain) {
-                    try {
-                        val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
-                        cacheFile.writeText(content, Charsets.UTF_8)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed writing cache file: ${e.message}")
-                    }
-                }
+                // Pre-cache only first 50 logos to avoid network congestion
+                precacheChannelLogos(updatedChannels.take(50))
 
-                // Pre-cache logos
-                precacheChannelLogos(updatedChannels)
-
-                // Sync EPG if URL provided
+                // Sync EPG asynchronously in background so channels are available immediately
                 val epgToSync = provider.epgUrl ?: result.epgUrl
                 if (!epgToSync.isNullOrEmpty()) {
-                    syncEPG(epgToSync)
+                    CoroutineScope(Dispatchers.IO).launch {
+                        syncEPG(epgToSync)
+                    }
                 }
+            } else {
+                Log.w(TAG, "No channels parsed from provider '${provider.name}' (0 channels)")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed syncing provider '${provider.name}'", e)

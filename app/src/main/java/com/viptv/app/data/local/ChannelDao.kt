@@ -93,7 +93,9 @@ interface ChannelDao {
     @Transaction
     suspend fun replaceProviderChannels(providerId: Long, channels: List<Channel>) {
         deleteChannelsByProvider(providerId)
-        insertChannels(channels)
+        channels.chunked(250).forEach { batch ->
+            insertChannels(batch)
+        }
     }
 
     @Transaction

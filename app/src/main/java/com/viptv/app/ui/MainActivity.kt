@@ -188,12 +188,14 @@ class MainActivity : AppCompatActivity() {
                                     binding.tvErrorChannelNumber.text = ch.channelNumber.toString()
                                     binding.tvErrorChannelName.text = ch.name
                                 }
+                                binding.tvErrorWarningTitle.text = "⚠️ NO SIGNAL"
                                 binding.tvErrorRetryStatus.text = if (state.isRetrying) {
                                     "Searching for broadcast signal (Attempt ${state.retryAttempt}/3)..."
                                 } else {
                                     "Stream offline or DRM license required."
                                 }
                                 binding.tvErrorDescription.text = state.message
+                                binding.btnErrorOpenSettings.visibility = if (allChannelsList.isEmpty()) View.VISIBLE else View.GONE
                                 binding.flNoSignalOverlay.visibility = View.VISIBLE
 
                                 showBottomBanner(currentChannel ?: return@collectLatest)
@@ -315,6 +317,11 @@ class MainActivity : AppCompatActivity() {
     // --- STB Settings Dialog ---
     private fun initSettingsDialog() {
         updateSettingsUI()
+
+        // Error overlay direct settings button
+        binding.btnErrorOpenSettings.setOnClickListener {
+            showSettingsDialog()
+        }
 
         // 1. Aspect Ratio toggle button
         binding.btnSettingAspectRatio.setOnClickListener {
@@ -671,6 +678,8 @@ class MainActivity : AppCompatActivity() {
                         binding.tvTotalChannelsBadge.text = "${channels.size} CH"
 
                         if (channels.isNotEmpty()) {
+                            binding.flNoSignalOverlay.visibility = View.GONE
+                            binding.btnErrorOpenSettings.visibility = View.GONE
                             buildCategories(channels)
 
                             // If not currently playing, tune to last watched channel
@@ -687,10 +696,18 @@ class MainActivity : AppCompatActivity() {
                             }
                             filterChannelsByCategory(currentCategory)
                         } else {
-                            // All providers disabled
+                            // All providers disabled or no channels loaded
                             currentChannel = null
                             playerManager.stop()
+                            buildCategories(emptyList()) // Keep Categories & Settings accessible!
                             binding.flNoSignalOverlay.visibility = View.VISIBLE
+                            binding.tvErrorChannelNumber.text = "VIP"
+                            binding.tvErrorChannelName.text = "No Channels"
+                            binding.tvErrorWarningTitle.text = "⚠️ NO CHANNELS AVAILABLE OR ALL DISABLED"
+                            binding.tvErrorDescription.text = "All playlist providers are disabled or no channels loaded.\nPress [OK] or click below to open Settings and manage providers."
+                            binding.tvErrorRetryStatus.text = "Press OK to open Settings & Playlists"
+                            binding.btnErrorOpenSettings.visibility = View.VISIBLE
+                            binding.btnErrorOpenSettings.requestFocus()
                             quickChannelAdapter.submitList(emptyList())
                         }
                     }
@@ -1028,7 +1045,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (event.action == KeyEvent.ACTION_DOWN) {
-            // 0. Settings Key (Remote MENU key)
+            // 0. If no channels are available and no dialog is open, pressing OK / Enter opens Settings
+            if (allChannelsList.isEmpty()) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    if (!isSettingsDialogShown && !isProvidersOverlayShown && !isAddEditOverlayShown && !isDrawerOpen) {
+                        showSettingsDialog()
+                        return true
+                    }
+                }
+            }
+
+            // 0a. Settings Key (Remote MENU key)
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 if (isSettingsDialogShown) {
                     hideSettingsDialog()

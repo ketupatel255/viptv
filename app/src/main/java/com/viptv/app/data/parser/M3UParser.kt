@@ -13,14 +13,14 @@ data class M3UResult(
 
 object M3UParser {
 
-    private val EPG_URL_PATTERN = Pattern.compile("(?:x-tvg-url|url-tvg)=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE)
-    private val TVG_ID_PATTERN = Pattern.compile("tvg-id=\"([^\"]*)\"")
-    private val TVG_NAME_PATTERN = Pattern.compile("tvg-name=\"([^\"]*)\"")
-    private val TVG_LOGO_PATTERN = Pattern.compile("tvg-logo=\"([^\"]*)\"")
-    private val GROUP_TITLE_PATTERN = Pattern.compile("group-title=\"([^\"]*)\"")
-    private val USER_AGENT_PATTERN = Pattern.compile("(?:http-user-agent|user-agent)=\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
-    private val LICENSE_TYPE_PATTERN = Pattern.compile("license_type=\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
-    private val LICENSE_KEY_PATTERN = Pattern.compile("license_key=\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
+    private val EPG_URL_PATTERN = Pattern.compile("(?:x-tvg-url|url-tvg)\\s*=\\s*\"([^\"]*)\"", Pattern.CASE_INSENSITIVE)
+    private val TVG_ID_PATTERN = Pattern.compile("tvg-id\\s*=\\s*\"([^\"]*)\"|tvg-id\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
+    private val TVG_NAME_PATTERN = Pattern.compile("tvg-name\\s*=\\s*\"([^\"]*)\"|tvg-name\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
+    private val TVG_LOGO_PATTERN = Pattern.compile("tvg-logo\\s*=\\s*\"([^\"]*)\"|tvg-logo\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
+    private val GROUP_TITLE_PATTERN = Pattern.compile("group-title\\s*=\\s*\"([^\"]*)\"|group-title\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
+    private val USER_AGENT_PATTERN = Pattern.compile("(?:http-user-agent|user-agent)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"User-Agent\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
+    private val LICENSE_TYPE_PATTERN = Pattern.compile("license_type\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
+    private val LICENSE_KEY_PATTERN = Pattern.compile("license_key\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
     fun parse(inputStream: InputStream): List<Channel> {
         return parsePlaylist(inputStream).channels
@@ -44,9 +44,11 @@ object M3UParser {
         var currentDrmLicenseUrl: String? = null
         var currentDrmKey: String? = null
         var channelNumber = startingChannelNumber
+        var lineCount = 0
 
         reader.useLines { lines ->
             for (rawLine in lines) {
+                lineCount++
                 val line = rawLine.trim()
                 if (line.isEmpty()) continue
 
@@ -125,13 +127,21 @@ object M3UParser {
             }
         }
 
+        android.util.Log.d("M3UParser", "Parsed $lineCount total lines. Extracted ${channels.size} channels.")
         return M3UResult(channels = channels, epgUrl = epgUrl)
     }
 
     private fun extractAttribute(pattern: Pattern, line: String): String {
         val matcher = pattern.matcher(line)
         return if (matcher.find()) {
-            matcher.group(1)?.trim() ?: ""
+            val g1 = matcher.group(1)?.trim()
+            if (!g1.isNullOrEmpty()) {
+                g1
+            } else if (matcher.groupCount() >= 2) {
+                matcher.group(2)?.trim() ?: ""
+            } else {
+                ""
+            }
         } else {
             ""
         }
