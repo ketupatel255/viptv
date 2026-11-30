@@ -24,12 +24,16 @@ import com.viptv.app.ui.adapter.CategoryItem
 import com.viptv.app.ui.adapter.CategoryTabAdapter
 import com.viptv.app.ui.adapter.QuickChannelAdapter
 import com.viptv.app.update.OTAUpdateManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -551,6 +555,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val epgTimeFormat = SimpleDateFormat("hh:mm a", Locale.US)
+    private fun formatEpgTime(timeMillis: Long): String {
+        return epgTimeFormat.format(Date(timeMillis)).lowercase(Locale.US)
+    }
+
     private fun filterChannelsByCategory(category: String) {
         val filtered = when (category) {
             "All" -> allChannelsList
@@ -561,6 +570,27 @@ class MainActivity : AppCompatActivity() {
         filteredChannelsList = filtered
         quickChannelAdapter.submitList(filtered)
         binding.tvActiveCategoryTitle.text = "${category.uppercase()} (${filtered.size})"
+        updateGuideEpg(filtered)
+    }
+
+    private fun updateGuideEpg(channels: List<Channel>) {
+        if (channels.isEmpty()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val progMap = mutableMapOf<Int, String>()
+            for (ch in channels) {
+                val prog = repository.getCurrentProgram(ch, now)
+                if (prog != null) {
+                    val timeStr = "${formatEpgTime(prog.startTime)} - ${formatEpgTime(prog.endTime)}"
+                    progMap[ch.channelNumber] = "${prog.title} ($timeStr)"
+                }
+            }
+            if (progMap.isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    quickChannelAdapter.setPrograms(progMap)
+                }
+            }
+        }
     }
 
     private fun tuneToChannel(channel: Channel) {
@@ -583,49 +613,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvBannerChannelName.text = channel.name
         binding.tvBannerGroup.text = channel.group.ifEmpty { "General" }
 
-        // Dynamic Tata Sky EPG simulation (Image 1 style)
-        val cal = Calendar.getInstance()
-        val minute = cal.get(Calendar.MINUTE)
-        binding.pbProgramProgress.progress = minute
-
-        val curHour = cal.get(Calendar.HOUR)
-        val amPm = if (cal.get(Calendar.AM_PM) == Calendar.AM) "am" else "pm"
-        val startHourStr = String.format(Locale.US, "%02d:00 %s", if (curHour == 0) 12 else curHour, amPm)
-        val nextHour = (curHour + 1).let { if (it > 12) it - 12 else if (it == 0) 12 else it }
-        val nextAmPm = if (cal.get(Calendar.HOUR_OF_DAY) + 1 >= 12 && cal.get(Calendar.HOUR_OF_DAY) + 1 < 24) "pm" else "am"
-        val endHourStr = String.format(Locale.US, "%02d:00 %s", nextHour, nextAmPm)
-        val laterHour = (nextHour + 1).let { if (it > 12) it - 12 else if (it == 0) 12 else it }
-        val laterAmPm = if (cal.get(Calendar.HOUR_OF_DAY) + 2 >= 12 && cal.get(Calendar.HOUR_OF_DAY) + 2 < 24) "pm" else "am"
-        val laterHourStr = String.format(Locale.US, "%02d:00 %s", laterHour, laterAmPm)
-
-        binding.tvNowTimeSlot.text = "$startHourStr - $endHourStr"
-        binding.tvNextTimeSlot.text = "$endHourStr - $laterHourStr"
-
-        // Contextual program titles based on channel name & genre (Image 1 style)
-        val lower = channel.name.lowercase()
-        when {
-            lower.contains("star plus") -> {
-                binding.tvNowProgram.text = "Anupamaa Live Special"
-                binding.tvNextProgram.text = "Yeh Rishta Kya Kehlata Hai"
-            }
-            lower.contains("beats") || lower.contains("music") -> {
-                binding.tvNowProgram.text = "Happy Hours"
-                binding.tvNextProgram.text = "Selfie Le Le Re"
-            }
-            lower.contains("news") || lower.contains("tak") || lower.contains("bharat") -> {
-                binding.tvNowProgram.text = "Desh Ki Badi Khabrein Live"
-                binding.tvNextProgram.text = "Prime Time Special Bulletin"
-            }
-            lower.contains("cinema") || lower.contains("movie") || lower.contains("gold") -> {
-                binding.tvNowProgram.text = "Blockbuster Premiere"
-                binding.tvNextProgram.text = "Action Superhit Matinee"
-            }
-            else -> {
-                binding.tvNowProgram.text = "${channel.name} Live Transmission"
-                binding.tvNextProgram.text = "${channel.group.ifEmpty { "Continuous" }} Broadcast"
-            }
-        }
-
+        // Load channel logo
         if (channel.logoUrl.isNotEmpty()) {
             binding.ivBannerLogo.load(channel.logoUrl) {
                 crossfade(true)
@@ -641,7 +629,87 @@ class MainActivity : AppCompatActivity() {
             alpha = 1.0f
         }
 
+        // Fetch Real Live EPG Schedule from Room Database
+        lifecycleScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val currentProg = repository.getCurrentProgram(channel, now)
+            val nextProg = repository.getNextProgram(channel, now)
+
+            withContext(Dispatchers.Main) {
+                if (currentChannel?.id != channel.id) return@withContext
+
+                if (currentProg != null) {
+                    binding.tvNowProgram.text = currentProg.title
+                    val startStr = formatEpgTime(currentProg.startTime)
+                    val endStr = formatEpgTime(currentProg.endTime)
+                    binding.tvNowTimeSlot.text = "$startStr - $endStr"
+
+                    val totalDuration = (currentProg.endTime - currentProg.startTime).coerceAtLeast(1)
+                    val elapsed = (now - currentProg.startTime).coerceIn(0, totalDuration)
+                    val progressPercent = ((elapsed * 100) / totalDuration).toInt()
+                    binding.pbProgramProgress.max = 100
+                    binding.pbProgramProgress.progress = progressPercent
+                } else {
+                    applyFallbackNowProgram(channel)
+                }
+
+                if (nextProg != null) {
+                    binding.tvNextProgram.text = nextProg.title
+                    val nextStartStr = formatEpgTime(nextProg.startTime)
+                    val nextEndStr = formatEpgTime(nextProg.endTime)
+                    binding.tvNextTimeSlot.text = "$nextStartStr - $nextEndStr"
+                } else if (currentProg == null) {
+                    applyFallbackNextProgram(channel)
+                }
+            }
+        }
+
         handler.postDelayed(hideBannerRunnable, BANNER_AUTO_HIDE_MS)
+    }
+
+    private fun applyFallbackNowProgram(channel: Channel) {
+        val cal = Calendar.getInstance()
+        val minute = cal.get(Calendar.MINUTE)
+        binding.pbProgramProgress.max = 60
+        binding.pbProgramProgress.progress = minute
+
+        val curHour = cal.get(Calendar.HOUR)
+        val amPm = if (cal.get(Calendar.AM_PM) == Calendar.AM) "am" else "pm"
+        val startHourStr = String.format(Locale.US, "%02d:00 %s", if (curHour == 0) 12 else curHour, amPm)
+        val nextHour = (curHour + 1).let { if (it > 12) it - 12 else if (it == 0) 12 else it }
+        val nextAmPm = if (cal.get(Calendar.HOUR_OF_DAY) + 1 in 12..23) "pm" else "am"
+        val endHourStr = String.format(Locale.US, "%02d:00 %s", nextHour, nextAmPm)
+        binding.tvNowTimeSlot.text = "$startHourStr - $endHourStr"
+
+        val lower = channel.name.lowercase(Locale.ROOT)
+        binding.tvNowProgram.text = when {
+            lower.contains("star plus") -> "Anupamaa Live Special"
+            lower.contains("beats") || lower.contains("music") || lower.contains("9x") -> "Happy Hours Nonstop Hits"
+            lower.contains("news") || lower.contains("tak") || lower.contains("bharat") -> "Desh Ki Badi Khabrein Live"
+            lower.contains("cinema") || lower.contains("movie") || lower.contains("gold") -> "Blockbuster Premiere"
+            else -> "${channel.name} Live Transmission"
+        }
+    }
+
+    private fun applyFallbackNextProgram(channel: Channel) {
+        val cal = Calendar.getInstance()
+        val curHour = cal.get(Calendar.HOUR)
+        val nextHour = (curHour + 1).let { if (it > 12) it - 12 else if (it == 0) 12 else it }
+        val nextAmPm = if (cal.get(Calendar.HOUR_OF_DAY) + 1 in 12..23) "pm" else "am"
+        val endHourStr = String.format(Locale.US, "%02d:00 %s", nextHour, nextAmPm)
+        val laterHour = (nextHour + 1).let { if (it > 12) it - 12 else if (it == 0) 12 else it }
+        val laterAmPm = if (cal.get(Calendar.HOUR_OF_DAY) + 2 in 12..23) "pm" else "am"
+        val laterHourStr = String.format(Locale.US, "%02d:00 %s", laterHour, laterAmPm)
+        binding.tvNextTimeSlot.text = "$endHourStr - $laterHourStr"
+
+        val lower = channel.name.lowercase(Locale.ROOT)
+        binding.tvNextProgram.text = when {
+            lower.contains("star plus") -> "Yeh Rishta Kya Kehlata Hai"
+            lower.contains("beats") || lower.contains("music") || lower.contains("9x") -> "Selfie Le Le Re"
+            lower.contains("news") || lower.contains("tak") || lower.contains("bharat") -> "Prime Time Special Bulletin"
+            lower.contains("cinema") || lower.contains("movie") || lower.contains("gold") -> "Action Superhit Matinee"
+            else -> "${channel.group.ifEmpty { "Continuous" }} Broadcast"
+        }
     }
 
     private val hideBannerRunnable = Runnable {

@@ -1,6 +1,7 @@
 package com.viptv.app.ui.adapter
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -14,6 +15,13 @@ class QuickChannelAdapter(
     private val onChannelClick: (Channel) -> Unit,
     private val onChannelLongClick: (Channel) -> Unit
 ) : ListAdapter<Channel, QuickChannelAdapter.ChannelViewHolder>(ChannelDiffCallback()) {
+
+    private var programMap: Map<Int, String> = emptyMap()
+
+    fun setPrograms(map: Map<Int, String>) {
+        programMap = map
+        notifyDataSetChanged()
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ChannelViewHolder {
         val binding = ItemChannelQuickBinding.inflate(
@@ -64,6 +72,14 @@ class QuickChannelAdapter(
             binding.tvItemChannelNumber.text = channel.channelNumber.toString()
             binding.tvItemChannelName.text = channel.name
 
+            val prog = programMap[channel.channelNumber]
+            if (!prog.isNullOrEmpty()) {
+                binding.tvItemChannelProgram.text = prog
+                binding.tvItemChannelProgram.visibility = View.VISIBLE
+            } else {
+                binding.tvItemChannelProgram.visibility = View.GONE
+            }
+
             // Load channel logo
             if (channel.logoUrl.isNotEmpty()) {
                 binding.ivItemChannelLogo.load(channel.logoUrl) {
@@ -78,8 +94,9 @@ class QuickChannelAdapter(
             // Favorite star
             if (channel.isFavorite) {
                 binding.ivItemFavorite.setImageResource(R.drawable.ic_star_filled)
+                binding.ivItemFavorite.visibility = View.VISIBLE
             } else {
-                binding.ivItemFavorite.setImageResource(R.drawable.ic_star_outline)
+                binding.ivItemFavorite.visibility = View.GONE
             }
         }
     }

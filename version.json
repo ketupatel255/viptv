@@ -1,8 +1,8 @@
 {
-  "versionCode": 4,
-  "versionName": "1.0.3",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.3.apk",
+  "versionCode": 5,
+  "versionName": "1.0.4",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.4.apk",
   "releaseDate": "2026-11-30",
-  "releaseNotes": "• Custom VIP | tv STB Branding on Info Bar\n• Persistent M3U Local File & DB Cache for 0ms Instant Channel Startup\n• 15-Minute Background Silent Auto-Refresh\n• 100MB Permanent Channel Logo Disk Cache\n• Authentic Tata Sky Info Bar & Frosted Glass Channel Guide",
+  "releaseNotes": "• Real-Time Dish TV XMLTV EPG Support with Live Schedules\n• Streaming GZIP XMLTV Ingestion & Room DB Caching (<2MB heap)\n• Real-Time Program Titles, Elapsed Progress Bar & Next Show Preview\n• Frosted Glass Channel Guide with Live Program Subtitles\n• Exact TMS TVG-ID Mappings with Resilient Name & Alias Matcher",
   "mandatory": false
 }

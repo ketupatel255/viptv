@@ -34,7 +34,7 @@ class VIPTVApplication : Application(), ImageLoaderFactory {
 
         try {
             database = VIPTVDatabase.getDatabase(this)
-            channelRepository = ChannelRepository(this, database.channelDao())
+            channelRepository = ChannelRepository(this, database.channelDao(), database.epgDao())
         } catch (e: Exception) {
             Log.e(TAG, "Fatal database initialization caught", e)
         }

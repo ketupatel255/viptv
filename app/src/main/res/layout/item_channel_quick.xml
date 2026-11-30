@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="64dp"
+    android:layout_height="66dp"
     android:layout_marginHorizontal="6dp"
     android:layout_marginVertical="3dp"
     android:background="@drawable/bg_glass_channel_item"
@@ -32,18 +32,36 @@
         android:padding="2dp"
         android:scaleType="fitCenter" />
 
-    <!-- Channel Name -->
-    <TextView
-        android:id="@+id/tvItemChannelName"
+    <!-- Channel Name & Live Program -->
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="DD News"
-        android:textColor="@color/white"
-        android:textSize="17sp"
-        android:textStyle="bold" />
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvItemChannelName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="DD News"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvItemChannelProgram"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/stb_cyan"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+    </LinearLayout>
 
     <!-- Favorite Indicator -->
     <ImageView

@@ -7,8 +7,11 @@ import coil.Coil
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.viptv.app.data.local.ChannelDao
+import com.viptv.app.data.local.EPGDao
 import com.viptv.app.data.model.Channel
+import com.viptv.app.data.model.EPGProgram
 import com.viptv.app.data.parser.M3UParser
+import com.viptv.app.data.parser.XMLTVParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -20,15 +23,16 @@ import java.util.concurrent.TimeUnit
 
 class ChannelRepository(
     private val context: Context,
-    private val channelDao: ChannelDao
+    private val channelDao: ChannelDao,
+    private val epgDao: EPGDao
 ) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("viptv_preferences", Context.MODE_PRIVATE)
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     companion object {
@@ -39,6 +43,7 @@ class ChannelRepository(
         private const val KEY_PREV_CHANNEL_NUMBER = "key_prev_channel_number"
         private const val KEY_AUTO_BOOT = "key_auto_boot"
         private const val KEY_ASPECT_RATIO = "key_aspect_ratio"
+        private const val KEY_EPG_URL = "key_epg_url"
     }
 
     val allChannels: Flow<List<Channel>> = channelDao.getAllChannels()
@@ -61,17 +66,39 @@ class ChannelRepository(
         channelDao.updateFavorite(channel.id, !channel.isFavorite)
     }
 
+    suspend fun getCurrentProgram(channel: Channel, currentTime: Long = System.currentTimeMillis()): EPGProgram? {
+        return epgDao.getCurrentProgram(channel.channelNumber, channel.tvgId, currentTime)
+    }
+
+    suspend fun getNextProgram(channel: Channel, currentTime: Long = System.currentTimeMillis()): EPGProgram? {
+        return epgDao.getNextProgram(channel.channelNumber, channel.tvgId, currentTime)
+    }
+
+    fun getCurrentProgramFlow(channel: Channel, currentTime: Long = System.currentTimeMillis()): Flow<EPGProgram?> {
+        return epgDao.getCurrentProgramFlow(channel.channelNumber, channel.tvgId, currentTime)
+    }
+
+    fun getNextProgramFlow(channel: Channel, currentTime: Long = System.currentTimeMillis()): Flow<EPGProgram?> {
+        return epgDao.getNextProgramFlow(channel.channelNumber, channel.tvgId, currentTime)
+    }
+
     suspend fun initializeChannels() = withContext(Dispatchers.IO) {
         val count = channelDao.getChannelCount()
+        var discoveredEpgUrl: String? = prefs.getString(KEY_EPG_URL, null)
+
         if (count == 0) {
             // 1. Try reading from persistent cached M3U file in app storage (0ms instant startup)
             val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
             if (cacheFile.exists() && cacheFile.length() > 0) {
                 try {
-                    val cachedChannels = M3UParser.parse(cacheFile.inputStream())
-                    if (cachedChannels.isNotEmpty()) {
-                        channelDao.insertChannels(cachedChannels)
-                        Log.d(TAG, "Loaded ${cachedChannels.size} channels from persistent cached_tv.m3u")
+                    val result = M3UParser.parsePlaylist(cacheFile.inputStream())
+                    if (result.channels.isNotEmpty()) {
+                        channelDao.insertChannels(result.channels)
+                        Log.d(TAG, "Loaded ${result.channels.size} channels from persistent cached_tv.m3u")
+                    }
+                    if (!result.epgUrl.isNullOrEmpty()) {
+                        discoveredEpgUrl = result.epgUrl
+                        prefs.edit().putString(KEY_EPG_URL, discoveredEpgUrl).apply()
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error loading cached_tv.m3u", e)
@@ -82,6 +109,7 @@ class ChannelRepository(
             if (channelDao.getChannelCount() == 0) {
                 Log.d(TAG, "DB and cache are empty. Loading bundled assets/tv.m3u...")
                 loadFromAssets()
+                discoveredEpgUrl = prefs.getString(KEY_EPG_URL, discoveredEpgUrl)
             }
         }
 
@@ -91,17 +119,29 @@ class ChannelRepository(
             precacheChannelLogos(existing)
         }
 
-        // 4. Then sync latest updates from GitHub in background
+        // 4. If EPG programs count is low and we have an EPG URL, sync EPG immediately
+        if (!discoveredEpgUrl.isNullOrEmpty()) {
+            val progCount = epgDao.getProgramCount()
+            if (progCount == 0) {
+                Log.d(TAG, "EPG is empty. Starting initial EPG sync from: $discoveredEpgUrl")
+                syncEPG(discoveredEpgUrl)
+            }
+        }
+
+        // 5. Then sync latest updates from GitHub in background
         syncFromRemote(DEFAULT_M3U_URL)
     }
 
     suspend fun loadFromAssets() = withContext(Dispatchers.IO) {
         try {
             val assetStream: InputStream = context.assets.open("tv.m3u")
-            val channels = M3UParser.parse(assetStream)
-            if (channels.isNotEmpty()) {
-                channelDao.insertChannels(channels)
-                Log.d(TAG, "Loaded ${channels.size} channels from bundled assets.")
+            val result = M3UParser.parsePlaylist(assetStream)
+            if (result.channels.isNotEmpty()) {
+                channelDao.insertChannels(result.channels)
+                Log.d(TAG, "Loaded ${result.channels.size} channels from bundled assets.")
+                if (!result.epgUrl.isNullOrEmpty()) {
+                    prefs.edit().putString(KEY_EPG_URL, result.epgUrl).apply()
+                }
                 // Also write to persistent cache file
                 try {
                     val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
@@ -132,7 +172,8 @@ class ChannelRepository(
             if (response.isSuccessful) {
                 val content = response.body?.string()
                 if (!content.isNullOrEmpty()) {
-                    val remoteChannels = M3UParser.parse(content.byteInputStream())
+                    val result = M3UParser.parsePlaylist(content.byteInputStream())
+                    val remoteChannels = result.channels
                     if (remoteChannels.isNotEmpty()) {
                         // 1. Preserve existing favorites
                         val existingChannels = channelDao.getAllChannelsSync()
@@ -161,6 +202,13 @@ class ChannelRepository(
 
                         // 4. Pre-cache logos into Coil persistent disk cache
                         precacheChannelLogos(updatedChannels)
+
+                        // 5. Update and sync EPG if URL provided
+                        val epgUrl = result.epgUrl ?: prefs.getString(KEY_EPG_URL, null)
+                        if (!epgUrl.isNullOrEmpty()) {
+                            prefs.edit().putString(KEY_EPG_URL, epgUrl).apply()
+                            syncEPG(epgUrl)
+                        }
                     }
                 }
             } else {
@@ -168,6 +216,50 @@ class ChannelRepository(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to sync remote M3U playlist", e)
+        }
+    }
+
+    suspend fun syncEPG(epgUrl: String) = withContext(Dispatchers.IO) {
+        try {
+            Log.d(TAG, "Starting EPG download & sync from: $epgUrl")
+            val request = Request.Builder()
+                .url(epgUrl)
+                .header("User-Agent", "Mozilla/5.0 VIPTV-EPG/1.0")
+                .header("Accept-Encoding", "gzip")
+                .build()
+
+            val response = httpClient.newCall(request).execute()
+            if (!response.isSuccessful) {
+                Log.w(TAG, "EPG download HTTP error: ${response.code}")
+                return@withContext
+            }
+
+            val body = response.body
+            if (body == null) {
+                Log.w(TAG, "EPG response body is null")
+                return@withContext
+            }
+
+            val channels = channelDao.getAllChannelsSync()
+            if (channels.isEmpty()) {
+                Log.w(TAG, "No channels available in DB for EPG matching.")
+                return@withContext
+            }
+
+            // Stream parse and insert into Room
+            body.byteStream().use { inputStream ->
+                val count = XMLTVParser.parseStream(inputStream, channels) { batch ->
+                    epgDao.insertPrograms(batch)
+                }
+                Log.d(TAG, "Successfully synced $count EPG programs into DB.")
+            }
+
+            // Purge expired programs older than 6 hours
+            val cutoff = System.currentTimeMillis() - (6L * 3600L * 1000L)
+            epgDao.deleteOldPrograms(cutoff)
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Error syncing EPG: ${e.message}", e)
         }
     }
 

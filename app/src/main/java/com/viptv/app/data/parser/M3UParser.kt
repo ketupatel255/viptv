@@ -6,8 +6,14 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.regex.Pattern
 
+data class M3UResult(
+    val channels: List<Channel>,
+    val epgUrl: String? = null
+)
+
 object M3UParser {
 
+    private val EPG_URL_PATTERN = Pattern.compile("(?:x-tvg-url|url-tvg)=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE)
     private val TVG_ID_PATTERN = Pattern.compile("tvg-id=\"([^\"]*)\"")
     private val TVG_NAME_PATTERN = Pattern.compile("tvg-name=\"([^\"]*)\"")
     private val TVG_LOGO_PATTERN = Pattern.compile("tvg-logo=\"([^\"]*)\"")
@@ -17,7 +23,12 @@ object M3UParser {
     private val LICENSE_KEY_PATTERN = Pattern.compile("license_key=\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
     fun parse(inputStream: InputStream): List<Channel> {
+        return parsePlaylist(inputStream).channels
+    }
+
+    fun parsePlaylist(inputStream: InputStream): M3UResult {
         val channels = mutableListOf<Channel>()
+        var epgUrl: String? = null
         val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
 
         var currentTvgId = ""
@@ -35,7 +46,12 @@ object M3UParser {
                 val line = rawLine.trim()
                 if (line.isEmpty()) continue
 
-                if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                if (line.startsWith("#EXTM3U", ignoreCase = true)) {
+                    val foundEpg = extractAttribute(EPG_URL_PATTERN, line)
+                    if (foundEpg.isNotEmpty()) {
+                        epgUrl = foundEpg
+                    }
+                } else if (line.startsWith("#EXTINF:", ignoreCase = true)) {
                     currentTvgId = extractAttribute(TVG_ID_PATTERN, line)
                     currentLogoUrl = extractAttribute(TVG_LOGO_PATTERN, line)
                     val tvgName = extractAttribute(TVG_NAME_PATTERN, line)
@@ -104,7 +120,7 @@ object M3UParser {
             }
         }
 
-        return channels
+        return M3UResult(channels = channels, epgUrl = epgUrl)
     }
 
     private fun extractAttribute(pattern: Pattern, line: String): String {
