@@ -24,6 +24,29 @@
     <color name="stb_focus_border">#00E5FF</color>
     <color name="stb_focus_gold_border">#00E5FF</color>
     
+    <!-- Tata Sky / Tata Play STB Colors (Matching Reference Images 1 & 2) -->
+    <color name="tatasky_bg">#EB0B101E</color>
+    <color name="tatasky_glass_border">#59FFFFFF</color>
+    <color name="tatasky_cyan_bar">#00B4D8</color>
+    <color name="tatasky_cyan_bar_end">#0077B6</color>
+    <color name="tatasky_magenta">#D2006B</color>
+    <color name="tatasky_pink">#E80074</color>
+    
+    <!-- Remote 4-Color Buttons -->
+    <color name="tatasky_red_btn">#FF3B30</color>
+    <color name="tatasky_green_btn">#34C759</color>
+    <color name="tatasky_yellow_btn">#FFCC00</color>
+    <color name="tatasky_blue_btn">#007AFF</color>
+    
+    <!-- Transparent Glass Channel Guide (Image 2) -->
+    <color name="glass_guide_bg">#BF080D1A</color>
+    <color name="glass_guide_surface">#2EFFFFFF</color>
+    <color name="glass_guide_border">#40FFFFFF</color>
+    <color name="glass_focus_start">#4DFFFFFF</color>
+    <color name="glass_focus_end">#00FFFFFF</color>
+    <color name="glass_card_bg">#20122036</color>
+    <color name="glass_card_focused">#5000B4D8</color>
+
     <!-- Text Colors: Crisp Platinum & Polished Slate -->
     <color name="stb_text_primary">#F8FAFC</color>
     <color name="stb_text_secondary">#94A3B8</color>

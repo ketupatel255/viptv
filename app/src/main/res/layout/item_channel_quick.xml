@@ -2,9 +2,9 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="64dp"
-    android:layout_marginHorizontal="8dp"
-    android:layout_marginVertical="4dp"
-    android:background="@drawable/bg_stb_item_selector"
+    android:layout_marginHorizontal="6dp"
+    android:layout_marginVertical="3dp"
+    android:background="@drawable/bg_glass_channel_item"
     android:clickable="true"
     android:focusable="true"
     android:focusableInTouchMode="true"
@@ -12,23 +12,23 @@
     android:orientation="horizontal"
     android:paddingHorizontal="14dp">
 
-    <!-- Channel Number -->
+    <!-- Channel Number Badge -->
     <TextView
         android:id="@+id/tvItemChannelNumber"
-        android:layout_width="54dp"
+        android:layout_width="48dp"
         android:layout_height="wrap_content"
         android:text="101"
         android:textColor="@color/stb_cyan"
         android:textSize="18sp"
         android:textStyle="bold" />
 
-    <!-- Channel Logo -->
+    <!-- Channel Logo with Glass Border -->
     <ImageView
         android:id="@+id/ivItemChannelLogo"
         android:layout_width="48dp"
         android:layout_height="36dp"
         android:layout_marginEnd="12dp"
-        android:background="#1E293B"
+        android:background="#2EFFFFFF"
         android:padding="2dp"
         android:scaleType="fitCenter" />
 
@@ -41,17 +41,18 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="DD News"
-        android:textColor="@color/stb_text_primary"
+        android:textColor="@color/white"
         android:textSize="17sp"
         android:textStyle="bold" />
 
     <!-- Favorite Indicator -->
     <ImageView
         android:id="@+id/ivItemFavorite"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
         android:layout_marginStart="8dp"
         android:src="@drawable/ic_star_filled"
+        android:tint="@color/tatasky_yellow_btn"
         android:visibility="gone" />
 
 </LinearLayout>

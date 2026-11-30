@@ -148,6 +148,23 @@ class CategoryTabAdapter(
             binding.tvCategoryTitle.text = category.name
             binding.tvCategoryCount.text = category.count.toString()
             binding.root.isSelected = isSelected
+
+            // Set iconic category symbol (Image 2 style)
+            val lower = category.name.lowercase()
+            val iconRes = when {
+                lower.contains("music") -> com.viptv.app.R.drawable.ic_cat_music
+                lower.contains("news") -> com.viptv.app.R.drawable.ic_cat_news
+                lower.contains("sport") -> com.viptv.app.R.drawable.ic_cat_sports
+                lower.contains("international") -> com.viptv.app.R.drawable.ic_cat_international
+                lower.contains("spiritual") || lower.contains("devotional") -> com.viptv.app.R.drawable.ic_cat_devotional
+                lower.contains("kid") -> com.viptv.app.R.drawable.ic_cat_kids
+                lower.contains("movie") || lower.contains("cinema") -> com.viptv.app.R.drawable.ic_cat_movies
+                lower.contains("lifestyle") || lower.contains("culture") -> com.viptv.app.R.drawable.ic_cat_lifestyle
+                lower.contains("setting") -> com.viptv.app.R.drawable.ic_cat_settings
+                lower.contains("favorite") -> com.viptv.app.R.drawable.ic_star_filled
+                else -> com.viptv.app.R.drawable.ic_cat_entertainment
+            }
+            binding.ivCategoryIcon.setImageResource(iconRes)
         }
     }
 }

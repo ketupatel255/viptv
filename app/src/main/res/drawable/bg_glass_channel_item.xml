@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Focused Channel State: Glowing cyan border with frosted glass fill -->
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#5000E5FF" />
+            <stroke
+                android:width="2dp"
+                android:color="#00E5FF" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+
+    <!-- Activated / Selected channel state -->
+    <item android:state_activated="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#350284C7" />
+            <stroke
+                android:width="1.5dp"
+                android:color="#0284C7" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+
+    <!-- Normal Channel Card State: Translucent Frosted Glass -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#20FFFFFF" />
+            <stroke
+                android:width="1dp"
+                android:color="#25FFFFFF" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+</selector>

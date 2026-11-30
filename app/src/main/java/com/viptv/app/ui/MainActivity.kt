@@ -124,6 +124,14 @@ class MainActivity : AppCompatActivity() {
             layoutManager = LinearLayoutManager(this@MainActivity)
             setHasFixedSize(true)
         }
+
+        // Glass Guide Filter Pill (Image 2 style)
+        binding.btnGuideFilterPill.setOnClickListener {
+            currentCategory = "All"
+            filterChannelsByCategory("All")
+            categoryTabAdapter?.setSelectedCategory("All")
+            binding.rvQuickChannels.requestFocus()
+        }
     }
 
     private fun initPlayer() {
@@ -561,11 +569,48 @@ class MainActivity : AppCompatActivity() {
         binding.tvBannerChannelName.text = channel.name
         binding.tvBannerGroup.text = channel.group.ifEmpty { "General" }
 
-        // Live EPG Progress simulation based on current hour minute
-        val minute = Calendar.getInstance().get(Calendar.MINUTE)
+        // Dynamic Tata Sky EPG simulation (Image 1 style)
+        val cal = Calendar.getInstance()
+        val minute = cal.get(Calendar.MINUTE)
         binding.pbProgramProgress.progress = minute
-        binding.tvNowProgram.text = "${channel.name} Live Transmission"
-        binding.tvNextProgram.text = "${channel.group.ifEmpty { "Continuous" }} Broadcast"
+
+        val curHour = cal.get(Calendar.HOUR)
+        val amPm = if (cal.get(Calendar.AM_PM) == Calendar.AM) "am" else "pm"
+        val startHourStr = String.format(Locale.US, "%02d:00 %s", if (curHour == 0) 12 else curHour, amPm)
+        val nextHour = (curHour + 1).let { if (it > 12) it - 12 else if (it == 0) 12 else it }
+        val nextAmPm = if (cal.get(Calendar.HOUR_OF_DAY) + 1 >= 12 && cal.get(Calendar.HOUR_OF_DAY) + 1 < 24) "pm" else "am"
+        val endHourStr = String.format(Locale.US, "%02d:00 %s", nextHour, nextAmPm)
+        val laterHour = (nextHour + 1).let { if (it > 12) it - 12 else if (it == 0) 12 else it }
+        val laterAmPm = if (cal.get(Calendar.HOUR_OF_DAY) + 2 >= 12 && cal.get(Calendar.HOUR_OF_DAY) + 2 < 24) "pm" else "am"
+        val laterHourStr = String.format(Locale.US, "%02d:00 %s", laterHour, laterAmPm)
+
+        binding.tvNowTimeSlot.text = "$startHourStr - $endHourStr"
+        binding.tvNextTimeSlot.text = "$endHourStr - $laterHourStr"
+
+        // Contextual program titles based on channel name & genre (Image 1 style)
+        val lower = channel.name.lowercase()
+        when {
+            lower.contains("star plus") -> {
+                binding.tvNowProgram.text = "Anupamaa Live Special"
+                binding.tvNextProgram.text = "Yeh Rishta Kya Kehlata Hai"
+            }
+            lower.contains("beats") || lower.contains("music") -> {
+                binding.tvNowProgram.text = "Happy Hours"
+                binding.tvNextProgram.text = "Selfie Le Le Re"
+            }
+            lower.contains("news") || lower.contains("tak") || lower.contains("bharat") -> {
+                binding.tvNowProgram.text = "Desh Ki Badi Khabrein Live"
+                binding.tvNextProgram.text = "Prime Time Special Bulletin"
+            }
+            lower.contains("cinema") || lower.contains("movie") || lower.contains("gold") -> {
+                binding.tvNowProgram.text = "Blockbuster Premiere"
+                binding.tvNextProgram.text = "Action Superhit Matinee"
+            }
+            else -> {
+                binding.tvNowProgram.text = "${channel.name} Live Transmission"
+                binding.tvNextProgram.text = "${channel.group.ifEmpty { "Continuous" }} Broadcast"
+            }
+        }
 
         if (channel.logoUrl.isNotEmpty()) {
             binding.ivBannerLogo.load(channel.logoUrl) {
@@ -696,13 +741,45 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (event.action == KeyEvent.ACTION_DOWN) {
-            // 0. Settings Key (Green button or Remote MENU key)
+            // 0. Settings Key (Remote MENU key)
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 if (isSettingsDialogShown) {
                     hideSettingsDialog()
                 } else {
                     showSettingsDialog()
                 }
+                return true
+            }
+
+            // 0b. Tata Sky 4-Color Remote Buttons (Red, Green, Yellow, Blue)
+            if (keyCode == KeyEvent.KEYCODE_PROG_RED) {
+                // Red: Record / Exit
+                showExitDialog()
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_PROG_GREEN) {
+                // Green: Aspect Ratio / Other Genres
+                val currentMode = repository.getAspectRatioMode()
+                val nextMode = (currentMode + 1) % 4
+                repository.setAspectRatioMode(nextMode)
+                playerManager.setAspectRatio(binding.playerView, nextMode)
+                val aspectNames = arrayOf("Auto / Fit", "16:9 (Stretch)", "Zoom (Crop)", "4:3 (Classic)")
+                Toast.makeText(this, "Aspect Ratio: ${aspectNames[nextMode]}", Toast.LENGTH_SHORT).show()
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_PROG_YELLOW) {
+                // Yellow: Alerts / Favorites toggle
+                currentChannel?.let { ch ->
+                    lifecycleScope.launch {
+                        repository.toggleFavorite(ch)
+                        Toast.makeText(this@MainActivity, if (!ch.isFavorite) "★ Added to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_PROG_BLUE) {
+                // Blue: Language / Channel Guide toggle
+                if (isDrawerOpen) closeQuickGuide() else openQuickGuide()
                 return true
             }
 
