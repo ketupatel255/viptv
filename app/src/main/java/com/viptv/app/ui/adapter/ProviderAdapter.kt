@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.viptv.app.data.model.Provider
+import com.viptv.app.data.repository.ChannelRepository
 import com.viptv.app.databinding.ItemProviderBinding
 
 class ProviderAdapter(
@@ -35,8 +36,18 @@ class ProviderAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(provider: Provider) {
+            val isMainBuiltIn = provider.isMain || provider.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider.m3uUrl.contains("ketupatel255/viptv", ignoreCase = true)
+
             binding.tvProviderName.text = provider.name
-            binding.tvProviderUrl.text = provider.m3uUrl
+
+            // Protect & hide main built-in playlist URL from being exposed in UI
+            if (isMainBuiltIn) {
+                binding.tvProviderUrl.text = "🔒 Built-in Official Cloud Source (Protected)"
+                binding.tvProviderUrl.setTextColor(Color.parseColor("#8000E5FF"))
+            } else {
+                binding.tvProviderUrl.text = provider.m3uUrl
+                binding.tvProviderUrl.setTextColor(Color.parseColor("#80FFFFFF"))
+            }
 
             val channelsText = if (provider.channelCount > 0) {
                 "${provider.channelCount} Channels loaded"
@@ -46,7 +57,7 @@ class ProviderAdapter(
             val epgText = if (!provider.epgUrl.isNullOrEmpty()) " • EPG Enabled" else ""
             binding.tvProviderStats.text = "$channelsText$epgText"
 
-            if (provider.isMain) {
+            if (isMainBuiltIn) {
                 binding.tvProviderBadge.text = "🔒 BUILT-IN"
                 binding.tvProviderBadge.setTextColor(Color.parseColor("#00E5FF"))
                 binding.btnEditProvider.visibility = View.GONE
@@ -83,11 +94,15 @@ class ProviderAdapter(
             }
 
             binding.btnEditProvider.setOnClickListener {
-                onEdit(provider)
+                if (!isMainBuiltIn) {
+                    onEdit(provider)
+                }
             }
 
             binding.btnDeleteProvider.setOnClickListener {
-                onDelete(provider)
+                if (!isMainBuiltIn) {
+                    onDelete(provider)
+                }
             }
         }
     }

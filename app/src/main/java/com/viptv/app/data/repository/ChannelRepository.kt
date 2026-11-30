@@ -287,7 +287,8 @@ class ChannelRepository(
 
     suspend fun syncProvider(provider: Provider) = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "Syncing provider '${provider.name}' from: ${provider.m3uUrl}")
+            val logUrl = if (provider.isMain || provider.m3uUrl == DEFAULT_M3U_URL || provider.m3uUrl.contains("ketupatel255/viptv", ignoreCase = true)) "[PROTECTED_BUILT_IN_SOURCE]" else provider.m3uUrl
+            Log.d(TAG, "Syncing provider '${provider.name}' from: $logUrl")
             val request = Request.Builder()
                 .url(provider.m3uUrl)
                 .header("User-Agent", "OTT Navigator/1.6.8.5 (Linux; Android 11; TV)")

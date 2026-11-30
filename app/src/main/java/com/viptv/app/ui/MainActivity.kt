@@ -503,6 +503,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddEditProviderDialog(provider: Provider?) {
+        if (provider?.isMain == true || provider?.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider?.m3uUrl?.contains("ketupatel255/viptv", ignoreCase = true) == true) {
+            Toast.makeText(this, "Main built-in provider cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
         editingProvider = provider
         isAddEditOverlayShown = true
 
@@ -571,7 +575,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDeleteProviderConfirmation(provider: Provider) {
-        if (provider.isMain) {
+        if (provider.isMain || provider.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider.m3uUrl.contains("ketupatel255/viptv", ignoreCase = true)) {
             Toast.makeText(this, "Main VIPTV provider cannot be deleted", Toast.LENGTH_SHORT).show()
             return
         }
