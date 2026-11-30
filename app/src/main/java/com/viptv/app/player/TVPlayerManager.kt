@@ -125,7 +125,9 @@ class TVPlayerManager(private val context: Context) {
             if (!hdnea.isNullOrEmpty() && (host.contains("jio.com") || url.encodedPath.contains("bpk-tv"))) {
                 val pureToken = if (hdnea.startsWith("__hdnea__=")) hdnea.substringAfter("__hdnea__=") else hdnea
                 if (list.none { it.name == "__hdnea__" }) {
-                    list.add(Cookie.Builder().domain(url.host).name("__hdnea__").value(pureToken).path("/").build())
+                    try {
+                        list.add(Cookie.Builder().domain(url.host).name("__hdnea__").value(pureToken).path("/").build())
+                    } catch (_: Exception) {}
                 }
             }
 
@@ -133,7 +135,9 @@ class TVPlayerManager(private val context: Context) {
             if (!hdntl.isNullOrEmpty() && (host.contains("hotstar.com") || host.contains("startv") || host.contains("akamai"))) {
                 val pureToken = if (hdntl.startsWith("hdntl=")) hdntl.substringAfter("hdntl=") else hdntl
                 if (list.none { it.name == "hdntl" }) {
-                    list.add(Cookie.Builder().domain(url.host).name("hdntl").value(pureToken).path("/").build())
+                    try {
+                        list.add(Cookie.Builder().domain(url.host).name("hdntl").value(pureToken).path("/").build())
+                    } catch (_: Exception) {}
                 }
             }
 
@@ -207,6 +211,17 @@ class TVPlayerManager(private val context: Context) {
         for ((k, v) in activeCustomHeaders) {
             if (request.header(k) == null) {
                 reqBuilder.header(k, v)
+                modified = true
+            }
+        }
+
+        if (isHotstar) {
+            if (request.header("Origin") == null) {
+                reqBuilder.header("Origin", "https://www.hotstar.com")
+                modified = true
+            }
+            if (request.header("Referer") == null) {
+                reqBuilder.header("Referer", "https://www.hotstar.com/")
                 modified = true
             }
         }
@@ -524,6 +539,18 @@ class TVPlayerManager(private val context: Context) {
             parsed.getQueryParameter("__hdnea__")?.let { activeHdneaToken = it }
         } catch (_: Exception) {}
 
+        // Also capture tokens from activeChannelCookie if not already in URL
+        if (activeHdntlToken == null && !activeChannelCookie.isNullOrEmpty()) {
+            Regex("hdntl=([^;\\s]+)").find(activeChannelCookie!!)?.groups?.get(1)?.value?.let {
+                activeHdntlToken = it
+            }
+        }
+        if (activeHdneaToken == null && !activeChannelCookie.isNullOrEmpty()) {
+            Regex("__hdnea__=([^;\\s]+)").find(activeChannelCookie!!)?.groups?.get(1)?.value?.let {
+                activeHdneaToken = it
+            }
+        }
+
         val isRedirectSource = streamInfo.cleanUrl.contains("alex4528.site")
         val hasDrmLicense = !channel.drmLicenseUrl.isNullOrEmpty()
 
@@ -642,6 +669,19 @@ class TVPlayerManager(private val context: Context) {
         }
         for ((k, v) in streamInfo.headers) {
             defaultRequestProps[k] = v
+        }
+
+        val isHotstarHost = streamUri.host?.lowercase(java.util.Locale.US)?.let {
+            it.contains("hotstar.com") || it.contains("startv") || it.contains("akamaized")
+        } == true
+
+        if (isHotstarHost) {
+            if (!defaultRequestProps.containsKey("Origin")) {
+                defaultRequestProps["Origin"] = "https://www.hotstar.com"
+            }
+            if (!defaultRequestProps.containsKey("Referer")) {
+                defaultRequestProps["Referer"] = "https://www.hotstar.com/"
+            }
         }
 
         val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)

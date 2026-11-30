@@ -21,6 +21,8 @@ object M3UParser {
     private val USER_AGENT_PATTERN = Pattern.compile("(?:http-user-agent|user-agent)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"User-Agent\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
     private val COOKIE_PATTERN = Pattern.compile("(?:http-cookie|cookie)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"Cookie\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
     private val REFERRER_PATTERN = Pattern.compile("(?:http-referrer|referrer|referer)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"Referer\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
+    private val ORIGIN_PATTERN = Pattern.compile("(?:http-origin|origin)\\s*=\\s*\"?([^\"\\r\\n]+)\"?|\"Origin\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE)
+    private val HTTP_HEADER_PATTERN = Pattern.compile("http-header\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
     private val LICENSE_TYPE_PATTERN = Pattern.compile("license_type\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
     private val LICENSE_KEY_PATTERN = Pattern.compile("license_key\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
@@ -44,6 +46,8 @@ object M3UParser {
         var currentUserAgent: String? = null
         var currentCookie: String? = null
         var currentReferrer: String? = null
+        var currentOrigin: String? = null
+        val currentCustomHeaders = mutableMapOf<String, String>()
         var currentDrmType: String? = null
         var currentDrmLicenseUrl: String? = null
         var currentDrmKey: String? = null
@@ -79,6 +83,50 @@ object M3UParser {
                     } else {
                         "Channel $channelNumber"
                     }
+                } else if (line.startsWith("#EXTHTTP:", ignoreCase = true)) {
+                    val jsonStr = line.substringAfter(":").trim()
+                    try {
+                        val json = org.json.JSONObject(jsonStr)
+                        for (key in json.keys()) {
+                            val lowerKey = key.lowercase(java.util.Locale.US)
+                            val value = json.optString(key, "").trim()
+                            if (value.isNotEmpty()) {
+                                when (lowerKey) {
+                                    "cookie" -> currentCookie = value
+                                    "user-agent" -> currentUserAgent = value
+                                    "referer", "referrer" -> currentReferrer = value
+                                    "origin" -> currentOrigin = value
+                                    "headers" -> {
+                                        val headersObj = json.optJSONObject(key)
+                                        if (headersObj != null) {
+                                            for (hKey in headersObj.keys()) {
+                                                val hVal = headersObj.optString(hKey, "").trim()
+                                                if (hVal.isNotEmpty()) {
+                                                    when (hKey.lowercase(java.util.Locale.US)) {
+                                                        "cookie" -> currentCookie = hVal
+                                                        "user-agent" -> currentUserAgent = hVal
+                                                        "referer", "referrer" -> currentReferrer = hVal
+                                                        "origin" -> currentOrigin = hVal
+                                                        else -> currentCustomHeaders[hKey] = hVal
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    else -> currentCustomHeaders[key] = value
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        val c = extractAttribute(COOKIE_PATTERN, line)
+                        if (c.isNotEmpty()) currentCookie = c
+                        val u = extractAttribute(USER_AGENT_PATTERN, line)
+                        if (u.isNotEmpty()) currentUserAgent = u
+                        val r = extractAttribute(REFERRER_PATTERN, line)
+                        if (r.isNotEmpty()) currentReferrer = r
+                        val o = extractAttribute(ORIGIN_PATTERN, line)
+                        if (o.isNotEmpty()) currentOrigin = o
+                    }
                 } else if (line.startsWith("#EXTVLCOPT:", ignoreCase = true) || line.startsWith("#KODIPROP:", ignoreCase = true)) {
                     val ua = extractAttribute(USER_AGENT_PATTERN, line)
                     if (ua.isNotEmpty()) {
@@ -92,6 +140,10 @@ object M3UParser {
                     if (ref.isNotEmpty()) {
                         currentReferrer = ref
                     }
+                    val origin = extractAttribute(ORIGIN_PATTERN, line)
+                    if (origin.isNotEmpty()) {
+                        currentOrigin = origin
+                    }
                     val type = extractAttribute(LICENSE_TYPE_PATTERN, line)
                     if (type.isNotEmpty()) {
                         currentDrmType = type
@@ -104,18 +156,41 @@ object M3UParser {
                             currentDrmKey = keyVal
                         }
                     }
+                    val headerVal = extractAttribute(HTTP_HEADER_PATTERN, line)
+                    if (headerVal.isNotEmpty() && headerVal.contains(":")) {
+                        val hKey = headerVal.substringBefore(":").trim()
+                        val hVal = headerVal.substringAfter(":").trim()
+                        when (hKey.lowercase(java.util.Locale.US)) {
+                            "cookie" -> currentCookie = hVal
+                            "user-agent" -> currentUserAgent = hVal
+                            "referer", "referrer" -> currentReferrer = hVal
+                            "origin" -> currentOrigin = hVal
+                            else -> currentCustomHeaders[hKey] = hVal
+                        }
+                    }
                 } else if (!line.startsWith("#")) {
                     // Valid stream URL
                     if (line.startsWith("http://") || line.startsWith("https://") || line.startsWith("rtmp://")) {
                         var streamUrl = line
 
-                        // Append any extracted cookies or referrers as pipe headers if not already in URL
+                        // Append any extracted cookies, user-agent, referrers, origin as pipe headers if not already in URL
                         val extraHeaders = mutableListOf<String>()
                         if (!currentCookie.isNullOrEmpty() && !streamUrl.contains("cookie=", ignoreCase = true)) {
                             extraHeaders.add("cookie=$currentCookie")
                         }
+                        if (!currentUserAgent.isNullOrEmpty() && !streamUrl.contains("user-agent=", ignoreCase = true)) {
+                            extraHeaders.add("user-agent=$currentUserAgent")
+                        }
                         if (!currentReferrer.isNullOrEmpty() && !streamUrl.contains("referer=", ignoreCase = true)) {
                             extraHeaders.add("referer=$currentReferrer")
+                        }
+                        if (!currentOrigin.isNullOrEmpty() && !streamUrl.contains("origin=", ignoreCase = true)) {
+                            extraHeaders.add("origin=$currentOrigin")
+                        }
+                        for ((k, v) in currentCustomHeaders) {
+                            if (!streamUrl.contains("$k=", ignoreCase = true)) {
+                                extraHeaders.add("$k=$v")
+                            }
                         }
                         if (extraHeaders.isNotEmpty()) {
                             streamUrl = if (streamUrl.contains("|")) {
@@ -150,6 +225,8 @@ object M3UParser {
                         currentUserAgent = null
                         currentCookie = null
                         currentReferrer = null
+                        currentOrigin = null
+                        currentCustomHeaders.clear()
                         currentDrmType = null
                         currentDrmLicenseUrl = null
                         currentDrmKey = null
