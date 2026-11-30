@@ -76,6 +76,8 @@ class ChannelRepository(
         private const val KEY_PREV_CHANNEL_NUMBER = "key_prev_channel_number"
         private const val KEY_AUTO_BOOT = "key_auto_boot"
         private const val KEY_ASPECT_RATIO = "key_aspect_ratio"
+        private const val KEY_VIDEO_QUALITY = "key_video_quality"
+        private const val KEY_BUFFER_MODE = "key_buffer_mode"
         private const val KEY_EPG_URL = "key_epg_url"
     }
 
@@ -491,5 +493,21 @@ class ChannelRepository(
 
     fun setAspectRatioMode(mode: Int) {
         prefs.edit().putInt(KEY_ASPECT_RATIO, mode).apply()
+    }
+
+    fun getVideoQualityMode(): Int {
+        return prefs.getInt(KEY_VIDEO_QUALITY, 0) // 0 = Auto, 1 = 1080p, 2 = 720p, 3 = Data Saver 480p
+    }
+
+    fun setVideoQualityMode(mode: Int) {
+        prefs.edit().putInt(KEY_VIDEO_QUALITY, mode).apply()
+    }
+
+    fun getBufferMode(): Int {
+        return prefs.getInt(KEY_BUFFER_MODE, 0) // 0 = Ultra-Fast, 1 = Balanced, 2 = High Stability
+    }
+
+    fun setBufferMode(mode: Int) {
+        prefs.edit().putInt(KEY_BUFFER_MODE, mode).apply()
     }
 }

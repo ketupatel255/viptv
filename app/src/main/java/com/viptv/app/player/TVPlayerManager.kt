@@ -78,6 +78,8 @@ class TVPlayerManager(private val context: Context) {
     private var resolveJob: Job? = null
     private var retryCount = 0
     private val maxRetries = 3
+    private var currentQualityMode: Int = 0
+    private var currentBufferMode: Int = 0
 
     // Active auth tokens for Jio, Hotstar, and custom IPTV streams
     @Volatile
@@ -284,17 +286,23 @@ class TVPlayerManager(private val context: Context) {
         val audioChannels: Int = 2
     )
 
-    fun initializePlayer(playerView: PlayerView) {
+    fun initializePlayer(playerView: PlayerView, bufferMode: Int = currentBufferMode) {
         if (exoPlayer != null) return
+        currentBufferMode = bufferMode
 
-        // Ultra-Fast Zap LoadControl (DTH/CATV feel): 250ms playback start!
+        // Buffer & Fast Zapping Tuning:
+        // Mode 0: Ultra-Fast Zap (< 300ms) - Instant STB feel
+        // Mode 1: Balanced (Standard TV) - 800ms start buffer
+        // Mode 2: High Stability (Anti-Buffer) - 2500ms buffer for slower Wi-Fi
+        val (minBuf, maxBuf, bufPlay, bufRebuf) = when (bufferMode) {
+            0 -> arrayOf(1500, 5000, 250, 500)
+            1 -> arrayOf(3500, 10000, 800, 1500)
+            2 -> arrayOf(8000, 25000, 2500, 4000)
+            else -> arrayOf(1500, 5000, 250, 500)
+        }
+
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 1500,
-                /* maxBufferMs = */ 5000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 500
-            )
+            .setBufferDurationsMs(minBuf, maxBuf, bufPlay, bufRebuf)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -317,8 +325,55 @@ class TVPlayerManager(private val context: Context) {
                 addListener(playerListener)
             }
 
+        setVideoQuality(currentQualityMode)
+
         playerView.player = exoPlayer
         playerView.useController = false
+    }
+
+    fun setBufferMode(playerView: PlayerView, mode: Int) {
+        currentBufferMode = mode
+        val ch = currentChannel
+        val wasPlaying = exoPlayer?.isPlaying == true
+        resolveJob?.cancel()
+        retryJob?.cancel()
+        exoPlayer?.stop()
+        exoPlayer?.release()
+        exoPlayer = null
+
+        initializePlayer(playerView, mode)
+        if (ch != null && wasPlaying) {
+            playChannel(ch)
+        }
+    }
+
+    fun setVideoQuality(mode: Int) {
+        currentQualityMode = mode
+        val player = exoPlayer ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+        when (mode) {
+            0 -> { // Auto (Adaptive Bitrate)
+                builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    .setMaxVideoBitrate(Int.MAX_VALUE)
+            }
+            1 -> { // 1080p Full HD
+                builder.setMaxVideoSize(1920, 1080)
+                    .setMaxVideoBitrate(12_000_000)
+            }
+            2 -> { // 720p HD
+                builder.setMaxVideoSize(1280, 720)
+                    .setMaxVideoBitrate(4_500_000)
+            }
+            3 -> { // Data Saver (480p SD)
+                builder.setMaxVideoSize(854, 480)
+                    .setMaxVideoBitrate(1_200_000)
+            }
+            else -> {
+                builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    .setMaxVideoBitrate(Int.MAX_VALUE)
+            }
+        }
+        player.trackSelectionParameters = builder.build()
     }
 
     private val playerListener = object : Player.Listener {
@@ -697,6 +752,9 @@ class TVPlayerManager(private val context: Context) {
                     .createMediaSource(mediaItem)
             }
         }
+
+        // Apply active video quality constraints (Auto, 1080p, 720p, 480p)
+        setVideoQuality(currentQualityMode)
 
         // Fast zap without rebuilding player instance
         player.setMediaSource(mediaSource, /* resetPosition = */ true)

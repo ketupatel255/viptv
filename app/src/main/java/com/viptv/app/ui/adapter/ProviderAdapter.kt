@@ -36,7 +36,9 @@ class ProviderAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(provider: Provider) {
-            val isMainBuiltIn = provider.isMain || provider.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider.m3uUrl.contains("ketupatel255/viptv", ignoreCase = true)
+            val isMainBuiltIn = provider.isMain || 
+                provider.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || 
+                provider.m3uUrl.contains("ketupatel255", ignoreCase = true)
 
             binding.tvProviderName.text = provider.name
 

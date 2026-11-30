@@ -161,7 +161,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initPlayer() {
-        playerManager.initializePlayer(binding.playerView)
+        playerManager.initializePlayer(binding.playerView, repository.getBufferMode())
+        playerManager.setVideoQuality(repository.getVideoQualityMode())
         playerManager.setAspectRatio(binding.playerView, repository.getAspectRatioMode())
 
         // Collect Player states
@@ -338,20 +339,42 @@ class MainActivity : AppCompatActivity() {
             updateSettingsUI()
         }
 
-        // 2. Auto-Boot toggle button
+        // 2. Video Quality & Bitrate toggle button (Auto, 1080p, 720p, Data Saver 480p)
+        binding.btnSettingVideoQuality.setOnClickListener {
+            val currentMode = repository.getVideoQualityMode()
+            val nextMode = (currentMode + 1) % 4
+            repository.setVideoQualityMode(nextMode)
+            playerManager.setVideoQuality(nextMode)
+            updateSettingsUI()
+            val names = arrayOf("Auto (Adaptive)", "1080p Full HD", "720p HD", "Data Saver (480p)")
+            Toast.makeText(this, "Quality: ${names[nextMode]}", Toast.LENGTH_SHORT).show()
+        }
+
+        // 3. Buffer & Fast Zapping Tuning toggle button (Ultra-Fast <300ms, Balanced, High Stability)
+        binding.btnSettingBufferMode.setOnClickListener {
+            val currentMode = repository.getBufferMode()
+            val nextMode = (currentMode + 1) % 3
+            repository.setBufferMode(nextMode)
+            playerManager.setBufferMode(binding.playerView, nextMode)
+            updateSettingsUI()
+            val names = arrayOf("Ultra-Fast (< 300ms)", "Balanced (Standard)", "High Stability")
+            Toast.makeText(this, "Buffer Mode: ${names[nextMode]}", Toast.LENGTH_SHORT).show()
+        }
+
+        // 4. Auto-Boot toggle button
         binding.btnSettingAutoBoot.setOnClickListener {
             val enabled = !repository.isAutoBootEnabled()
             repository.setAutoBootEnabled(enabled)
             updateSettingsUI()
         }
 
-        // 3. Manage Playlists & Providers (OTT Navigator Style)
+        // 5. Manage Playlists & Providers (OTT Navigator Style)
         binding.btnSettingManageProviders.setOnClickListener {
             hideSettingsDialog()
             showProvidersDialog()
         }
 
-        // 4. Force Sync All Active Playlists button
+        // 6. Force Sync All Active Playlists button
         binding.btnSettingSyncPlaylist.setOnClickListener {
             binding.btnSettingSyncPlaylist.text = "Syncing..."
             binding.btnSettingSyncPlaylist.isEnabled = false
@@ -366,7 +389,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 5. Check for System OTA Update
+        // 7. Check for System OTA Update
         binding.btnSettingCheckUpdate.setOnClickListener {
             binding.btnSettingCheckUpdate.text = "Checking..."
             binding.btnSettingCheckUpdate.isEnabled = false
@@ -384,7 +407,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 6. About App button (Ketu Tech)
+        // 8. About App button (Ketu Tech)
         binding.btnSettingAbout.setOnClickListener {
             showAboutDialog()
         }
@@ -402,6 +425,12 @@ class MainActivity : AppCompatActivity() {
     private fun updateSettingsUI() {
         val aspectNames = arrayOf("Auto / Fit", "16:9 (Wide)", "4:3 (Classic)", "Zoom (Crop)", "Stretch (Full)")
         binding.btnSettingAspectRatio.text = aspectNames.getOrElse(repository.getAspectRatioMode()) { "Auto / Fit" }
+
+        val qualityNames = arrayOf("Auto (Adaptive)", "1080p Full HD", "720p HD", "Data Saver (480p)")
+        binding.btnSettingVideoQuality.text = qualityNames.getOrElse(repository.getVideoQualityMode()) { "Auto (Adaptive)" }
+
+        val bufferNames = arrayOf("Ultra-Fast (< 300ms)", "Balanced (Standard)", "High Stability")
+        binding.btnSettingBufferMode.text = bufferNames.getOrElse(repository.getBufferMode()) { "Ultra-Fast (< 300ms)" }
 
         val bootEnabled = repository.isAutoBootEnabled()
         binding.btnSettingAutoBoot.text = if (bootEnabled) "ENABLED" else "DISABLED"
@@ -546,7 +575,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddEditProviderDialog(provider: Provider?) {
-        if (provider?.isMain == true || provider?.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider?.m3uUrl?.contains("ketupatel255/viptv", ignoreCase = true) == true) {
+        if (provider?.isMain == true || provider?.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider?.m3uUrl?.contains("ketupatel255", ignoreCase = true) == true) {
             Toast.makeText(this, "Main built-in provider cannot be edited", Toast.LENGTH_SHORT).show()
             return
         }
@@ -618,7 +647,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDeleteProviderConfirmation(provider: Provider) {
-        if (provider.isMain || provider.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider.m3uUrl.contains("ketupatel255/viptv", ignoreCase = true)) {
+        if (provider.isMain || provider.m3uUrl == ChannelRepository.DEFAULT_M3U_URL || provider.m3uUrl.contains("ketupatel255", ignoreCase = true)) {
             Toast.makeText(this, "Main VIPTV provider cannot be deleted", Toast.LENGTH_SHORT).show()
             return
         }
