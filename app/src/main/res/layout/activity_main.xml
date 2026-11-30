@@ -783,7 +783,7 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- Option 3: Refresh Playlist from GitHub -->
+            <!-- Option 3: Manage Playlists & Providers (OTT Navigator Style) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -795,7 +795,37 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Sync GitHub Playlist"
+                    android:text="Playlists &amp; Providers"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnSettingManageProviders"
+                    android:layout_width="150dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_settings_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="📡 Manage"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_cyan"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- Option 4: Refresh Playlist from GitHub -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Sync Active Playlists"
                     android:textColor="@color/stb_text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -807,13 +837,13 @@
                     android:background="@drawable/bg_settings_btn_selector"
                     android:clickable="true"
                     android:focusable="true"
-                    android:text="🔄 Sync Now"
+                    android:text="🔄 Sync All"
                     android:textAllCaps="false"
                     android:textColor="@color/stb_cyan"
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- Option 4: Check for OTA Updates -->
+            <!-- Option 5: Check for OTA Updates -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -861,7 +891,263 @@
         </LinearLayout>
     </FrameLayout>
 
-    <!-- 6. STB Exit Confirmation Dialog Modal Overlay -->
+    <!-- 6. Provider Management Overlay (OTT Navigator Style) -->
+    <FrameLayout
+        android:id="@+id/flProvidersOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#E6080D1A"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="850dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="32dp">
+
+            <!-- Header -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:src="@drawable/logo_viptv" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Playlists &amp; Providers"
+                        android:textColor="@color/stb_cyan"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Manage M3U playlist sources &amp; XMLTV EPG guides"
+                        android:textColor="#80FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnAddProvider"
+                    android:layout_width="190dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_settings_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="＋ Add New Provider"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_cyan"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="14dp"
+                android:background="#2E3B55" />
+
+            <!-- Provider List -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvProviders"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:paddingVertical="4dp" />
+
+            <!-- Bottom Navigation Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="[◄ / ►] Actions  |  [OK] Activate  |  [BACK] Close"
+                    android:textColor="#60FFFFFF"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnCloseProviders"
+                    android:layout_width="160dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="◄ Back to Settings"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </FrameLayout>
+
+    <!-- 7. Add / Edit Provider Dialog Overlay -->
+    <FrameLayout
+        android:id="@+id/flAddEditProviderOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#E6000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="560dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_settings_card"
+            android:orientation="vertical"
+            android:padding="24dp">
+
+            <TextView
+                android:id="@+id/tvAddEditProviderTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Add New Provider"
+                android:textColor="@color/stb_cyan"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="12dp"
+                android:background="#2E3B55" />
+
+            <!-- Field 1: Provider Name -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Provider Name *"
+                android:textColor="@color/stb_text_primary"
+                android:textSize="13sp" />
+
+            <EditText
+                android:id="@+id/etProviderNameInput"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_glass_channel_item"
+                android:hint="e.g. My Sports IPTV"
+                android:textColorHint="#60FFFFFF"
+                android:inputType="text"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/white"
+                android:textSize="14sp" />
+
+            <!-- Field 2: M3U Playlist URL -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="M3U Playlist URL *"
+                android:textColor="@color/stb_text_primary"
+                android:textSize="13sp" />
+
+            <EditText
+                android:id="@+id/etProviderM3uInput"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_glass_channel_item"
+                android:hint="https://example.com/playlist.m3u"
+                android:textColorHint="#60FFFFFF"
+                android:inputType="textUri"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/white"
+                android:textSize="14sp" />
+
+            <!-- Field 3: EPG XMLTV URL (Optional) -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="EPG XMLTV Guide URL (Optional)"
+                android:textColor="@color/stb_text_primary"
+                android:textSize="13sp" />
+
+            <EditText
+                android:id="@+id/etProviderEpgInput"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_glass_channel_item"
+                android:hint="https://example.com/epg.xml.gz"
+                android:textColorHint="#60FFFFFF"
+                android:inputType="textUri"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/white"
+                android:textSize="14sp" />
+
+            <!-- Action Buttons -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnCancelAddEditProvider"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="Cancel"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnSaveAddEditProvider"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_settings_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="Save &amp; Sync"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_cyan"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </FrameLayout>
+
+    <!-- 8. STB Exit Confirmation Dialog Modal Overlay -->
     <FrameLayout
         android:id="@+id/flExitDialogOverlay"
         android:layout_width="match_parent"

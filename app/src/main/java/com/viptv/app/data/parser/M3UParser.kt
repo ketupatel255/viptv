@@ -26,7 +26,11 @@ object M3UParser {
         return parsePlaylist(inputStream).channels
     }
 
-    fun parsePlaylist(inputStream: InputStream): M3UResult {
+    fun parsePlaylist(
+        inputStream: InputStream,
+        startingChannelNumber: Int = 101,
+        providerId: Long = 1
+    ): M3UResult {
         val channels = mutableListOf<Channel>()
         var epgUrl: String? = null
         val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
@@ -39,7 +43,7 @@ object M3UParser {
         var currentDrmType: String? = null
         var currentDrmLicenseUrl: String? = null
         var currentDrmKey: String? = null
-        var channelNumber = 101
+        var channelNumber = startingChannelNumber
 
         reader.useLines { lines ->
             for (rawLine in lines) {
@@ -102,7 +106,8 @@ object M3UParser {
                             drmType = currentDrmType,
                             drmLicenseUrl = currentDrmLicenseUrl,
                             drmKey = currentDrmKey,
-                            orderIndex = channelNumber
+                            orderIndex = channelNumber,
+                            providerId = providerId
                         )
                         channels.add(channel)
                         channelNumber++

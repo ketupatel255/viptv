@@ -6,12 +6,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.viptv.app.data.model.Channel
 import com.viptv.app.data.model.EPGProgram
+import com.viptv.app.data.model.Provider
 
-@Database(entities = [Channel::class, EPGProgram::class], version = 3, exportSchema = false)
+@Database(entities = [Channel::class, EPGProgram::class, Provider::class], version = 4, exportSchema = false)
 abstract class VIPTVDatabase : RoomDatabase() {
 
     abstract fun channelDao(): ChannelDao
     abstract fun epgDao(): EPGDao
+    abstract fun providerDao(): ProviderDao
 
     companion object {
         @Volatile

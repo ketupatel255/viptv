@@ -8,8 +8,10 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.viptv.app.data.local.ChannelDao
 import com.viptv.app.data.local.EPGDao
+import com.viptv.app.data.local.ProviderDao
 import com.viptv.app.data.model.Channel
 import com.viptv.app.data.model.EPGProgram
+import com.viptv.app.data.model.Provider
 import com.viptv.app.data.parser.M3UParser
 import com.viptv.app.data.parser.XMLTVParser
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +26,8 @@ import java.util.concurrent.TimeUnit
 class ChannelRepository(
     private val context: Context,
     private val channelDao: ChannelDao,
-    private val epgDao: EPGDao
+    private val epgDao: EPGDao,
+    private val providerDao: ProviderDao
 ) {
 
     private val prefs: SharedPreferences =
@@ -38,6 +41,7 @@ class ChannelRepository(
     companion object {
         private const val TAG = "ChannelRepository"
         const val DEFAULT_M3U_URL = "https://raw.githubusercontent.com/ketupatel255/viptv/main/m3u/tv.m3u"
+        const val DEFAULT_EPG_URL = "https://whythishome.github.io/epg/guides/dishtv.in_en.xml.gz"
         private const val CACHE_FILE_NAME = "cached_tv.m3u"
         private const val KEY_LAST_CHANNEL_NUMBER = "key_last_channel_number"
         private const val KEY_PREV_CHANNEL_NUMBER = "key_prev_channel_number"
@@ -49,6 +53,7 @@ class ChannelRepository(
     val allChannels: Flow<List<Channel>> = channelDao.getAllChannels()
     val distinctGroups: Flow<List<String>> = channelDao.getDistinctGroups()
     val favoriteChannels: Flow<List<Channel>> = channelDao.getFavoriteChannels()
+    val allProviders: Flow<List<Provider>> = providerDao.getAllProvidersFlow()
 
     fun getChannelsByGroup(group: String): Flow<List<Channel>> {
         return channelDao.getChannelsByGroup(group)
@@ -82,23 +87,103 @@ class ChannelRepository(
         return epgDao.getNextProgramFlow(channel.channelNumber, channel.tvgId, currentTime)
     }
 
+    // --- Provider Management (OTT Navigator Style) ---
+
+    suspend fun getAllProviders(): List<Provider> = withContext(Dispatchers.IO) {
+        ensureMainProviderExists()
+        providerDao.getAllProvidersSync()
+    }
+
+    suspend fun ensureMainProviderExists(): Provider = withContext(Dispatchers.IO) {
+        var main = providerDao.getMainProvider()
+        if (main == null) {
+            val count = channelDao.getChannelCountForProvider(1)
+            val newMain = Provider(
+                id = 1,
+                name = "VIPTV Official (Main)",
+                m3uUrl = DEFAULT_M3U_URL,
+                epgUrl = DEFAULT_EPG_URL,
+                isEnabled = true,
+                isMain = true,
+                channelCount = count,
+                lastSyncTime = System.currentTimeMillis()
+            )
+            providerDao.insertProvider(newMain)
+            main = providerDao.getMainProvider() ?: newMain
+        }
+        main
+    }
+
+    suspend fun toggleProvider(providerId: Long, isEnabled: Boolean) = withContext(Dispatchers.IO) {
+        providerDao.setProviderEnabled(providerId, isEnabled)
+        Log.d(TAG, "Provider $providerId toggled to enabled=$isEnabled")
+    }
+
+    suspend fun addCustomProvider(name: String, m3uUrl: String, epgUrl: String?): Long = withContext(Dispatchers.IO) {
+        val trimmedName = name.trim().ifEmpty { "Custom Provider" }
+        val provider = Provider(
+            name = trimmedName,
+            m3uUrl = m3uUrl.trim(),
+            epgUrl = epgUrl?.trim()?.ifEmpty { null },
+            isEnabled = true,
+            isMain = false
+        )
+        val newId = providerDao.insertProvider(provider)
+        Log.d(TAG, "Added new custom provider id=$newId, name=$trimmedName")
+
+        // Immediately sync the newly added provider in background
+        val inserted = providerDao.getProviderById(newId)
+        if (inserted != null) {
+            syncProvider(inserted)
+        }
+        newId
+    }
+
+    suspend fun updateCustomProvider(id: Long, name: String, m3uUrl: String, epgUrl: String?) = withContext(Dispatchers.IO) {
+        val existing = providerDao.getProviderById(id) ?: return@withContext
+        if (existing.isMain) {
+            Log.w(TAG, "Main provider cannot be edited!")
+            return@withContext
+        }
+        val updated = existing.copy(
+            name = name.trim().ifEmpty { existing.name },
+            m3uUrl = m3uUrl.trim().ifEmpty { existing.m3uUrl },
+            epgUrl = epgUrl?.trim()?.ifEmpty { null }
+        )
+        providerDao.updateProvider(updated)
+        Log.d(TAG, "Updated provider id=$id")
+        syncProvider(updated)
+    }
+
+    suspend fun deleteCustomProvider(id: Long) = withContext(Dispatchers.IO) {
+        val existing = providerDao.getProviderById(id) ?: return@withContext
+        if (existing.isMain) {
+            Log.w(TAG, "Main provider cannot be deleted!")
+            return@withContext
+        }
+        // Delete all channels belonging to this provider
+        channelDao.deleteChannelsByProvider(id)
+        // Delete provider row
+        providerDao.deleteProviderById(id)
+        Log.d(TAG, "Deleted custom provider id=$id and its channels")
+    }
+
+    // --- Channel Initialization & Multi-Provider Sync ---
+
     suspend fun initializeChannels() = withContext(Dispatchers.IO) {
-        val count = channelDao.getChannelCount()
-        var discoveredEpgUrl: String? = prefs.getString(KEY_EPG_URL, null)
+        val mainProvider = ensureMainProviderExists()
+        val count = channelDao.getChannelCountForProvider(mainProvider.id)
 
         if (count == 0) {
             // 1. Try reading from persistent cached M3U file in app storage (0ms instant startup)
             val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
             if (cacheFile.exists() && cacheFile.length() > 0) {
                 try {
-                    val result = M3UParser.parsePlaylist(cacheFile.inputStream())
+                    val result = M3UParser.parsePlaylist(cacheFile.inputStream(), startingChannelNumber = 101, providerId = mainProvider.id)
                     if (result.channels.isNotEmpty()) {
                         channelDao.insertChannels(result.channels)
-                        Log.d(TAG, "Loaded ${result.channels.size} channels from persistent cached_tv.m3u")
-                    }
-                    if (!result.epgUrl.isNullOrEmpty()) {
-                        discoveredEpgUrl = result.epgUrl
-                        prefs.edit().putString(KEY_EPG_URL, discoveredEpgUrl).apply()
+                        providerDao.updateProviderStats(mainProvider.id, result.channels.size, System.currentTimeMillis())
+                        Log.d(TAG, "Loaded ${result.channels.size} channels from persistent cached_tv.m3u for main provider")
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error loading cached_tv.m3u", e)
@@ -106,38 +191,37 @@ class ChannelRepository(
             }
 
             // 2. Fallback to bundled asset if cache file not found
-            if (channelDao.getChannelCount() == 0) {
-                Log.d(TAG, "DB and cache are empty. Loading bundled assets/tv.m3u...")
-                loadFromAssets()
-                discoveredEpgUrl = prefs.getString(KEY_EPG_URL, discoveredEpgUrl)
+            if (channelDao.getChannelCountForProvider(mainProvider.id) == 0) {
+                Log.d(TAG, "Loading bundled assets/tv.m3u for main provider...")
+                loadFromAssets(mainProvider.id)
             }
         }
 
-        // 3. Immediately pre-cache logos of existing channels from disk
+        // 3. Pre-cache logos of existing channels from disk
         val existing = channelDao.getAllChannelsSync()
         if (existing.isNotEmpty()) {
             precacheChannelLogos(existing)
         }
 
-        // 4. If EPG programs count is low and we have an EPG URL, sync EPG immediately
-        if (!discoveredEpgUrl.isNullOrEmpty()) {
-            val progCount = epgDao.getProgramCount()
-            if (progCount == 0) {
-                Log.d(TAG, "EPG is empty. Starting initial EPG sync from: $discoveredEpgUrl")
-                syncEPG(discoveredEpgUrl)
-            }
+        // 4. If EPG programs count is 0, trigger initial EPG sync
+        val progCount = epgDao.getProgramCount()
+        if (progCount == 0) {
+            val epgUrl = mainProvider.epgUrl ?: DEFAULT_EPG_URL
+            Log.d(TAG, "EPG is empty. Starting initial EPG sync from: $epgUrl")
+            syncEPG(epgUrl)
         }
 
-        // 5. Then sync latest updates from GitHub in background
-        syncFromRemote(DEFAULT_M3U_URL)
+        // 5. Sync all active/enabled providers
+        syncAllEnabledProviders()
     }
 
-    suspend fun loadFromAssets() = withContext(Dispatchers.IO) {
+    suspend fun loadFromAssets(providerId: Long = 1) = withContext(Dispatchers.IO) {
         try {
             val assetStream: InputStream = context.assets.open("tv.m3u")
-            val result = M3UParser.parsePlaylist(assetStream)
+            val result = M3UParser.parsePlaylist(assetStream, startingChannelNumber = 101, providerId = providerId)
             if (result.channels.isNotEmpty()) {
                 channelDao.insertChannels(result.channels)
+                providerDao.updateProviderStats(providerId, result.channels.size, System.currentTimeMillis())
                 Log.d(TAG, "Loaded ${result.channels.size} channels from bundled assets.")
                 if (!result.epgUrl.isNullOrEmpty()) {
                     prefs.edit().putString(KEY_EPG_URL, result.epgUrl).apply()
@@ -159,63 +243,94 @@ class ChannelRepository(
         }
     }
 
-    suspend fun syncFromRemote(url: String = DEFAULT_M3U_URL) = withContext(Dispatchers.IO) {
+    suspend fun syncAllEnabledProviders() = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "Syncing playlist from: $url")
+            ensureMainProviderExists()
+            val activeProviders = providerDao.getEnabledProvidersSync()
+            Log.d(TAG, "Starting sync for ${activeProviders.size} enabled providers...")
+            for (provider in activeProviders) {
+                syncProvider(provider)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error during syncAllEnabledProviders", e)
+        }
+    }
+
+    suspend fun syncProvider(provider: Provider) = withContext(Dispatchers.IO) {
+        try {
+            Log.d(TAG, "Syncing provider '${provider.name}' from: ${provider.m3uUrl}")
             val request = Request.Builder()
-                .url(url)
+                .url(provider.m3uUrl)
                 .header("User-Agent", "VIPTV-AndroidTV/1.0")
                 .header("Cache-Control", "no-cache")
                 .build()
 
             val response = httpClient.newCall(request).execute()
-            if (response.isSuccessful) {
-                val content = response.body?.string()
-                if (!content.isNullOrEmpty()) {
-                    val result = M3UParser.parsePlaylist(content.byteInputStream())
-                    val remoteChannels = result.channels
-                    if (remoteChannels.isNotEmpty()) {
-                        // 1. Preserve existing favorites
-                        val existingChannels = channelDao.getAllChannelsSync()
-                        val favoriteStreamUrls = existingChannels.filter { it.isFavorite }.map { it.streamUrl }.toSet()
+            if (!response.isSuccessful) {
+                Log.w(TAG, "Sync failed for '${provider.name}' with HTTP code: ${response.code}")
+                return@withContext
+            }
 
-                        val updatedChannels = remoteChannels.map { ch ->
-                            if (favoriteStreamUrls.contains(ch.streamUrl)) {
-                                ch.copy(isFavorite = true)
-                            } else {
-                                ch
-                            }
-                        }
+            val content = response.body?.string()
+            if (content.isNullOrEmpty()) {
+                Log.w(TAG, "Empty body returned for provider '${provider.name}'")
+                return@withContext
+            }
 
-                        // 2. Replace DB channels atomically
-                        channelDao.replaceAll(updatedChannels)
-                        Log.d(TAG, "Successfully synced ${updatedChannels.size} channels from GitHub.")
+            // Calculate starting channel number for this provider:
+            // Main provider: 101. Custom providers: based on provider ID (e.g. 201, 301) or next available block
+            val startingChannelNumber = if (provider.isMain) {
+                101
+            } else {
+                ((provider.id.toInt() + 1) * 100) + 1
+            }
 
-                        // 3. Persist M3U string into local cache file for instant offline startup
-                        try {
-                            val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
-                            cacheFile.writeText(content, Charsets.UTF_8)
-                            Log.d(TAG, "Saved ${cacheFile.length()} bytes into local $CACHE_FILE_NAME")
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed writing cache file: ${e.message}")
-                        }
+            val result = M3UParser.parsePlaylist(
+                inputStream = content.byteInputStream(),
+                startingChannelNumber = startingChannelNumber,
+                providerId = provider.id
+            )
+            val remoteChannels = result.channels
 
-                        // 4. Pre-cache logos into Coil persistent disk cache
-                        precacheChannelLogos(updatedChannels)
+            if (remoteChannels.isNotEmpty()) {
+                // Preserve existing favorites for this provider
+                val existingChannels = channelDao.getChannelsForProvider(provider.id)
+                val favoriteStreamUrls = existingChannels.filter { it.isFavorite }.map { it.streamUrl }.toSet()
 
-                        // 5. Update and sync EPG if URL provided
-                        val epgUrl = result.epgUrl ?: prefs.getString(KEY_EPG_URL, null)
-                        if (!epgUrl.isNullOrEmpty()) {
-                            prefs.edit().putString(KEY_EPG_URL, epgUrl).apply()
-                            syncEPG(epgUrl)
-                        }
+                val updatedChannels = remoteChannels.map { ch ->
+                    if (favoriteStreamUrls.contains(ch.streamUrl)) {
+                        ch.copy(isFavorite = true)
+                    } else {
+                        ch
                     }
                 }
-            } else {
-                Log.w(TAG, "Remote sync response failed with code: ${response.code}")
+
+                // Replace channels specifically for this provider
+                channelDao.replaceProviderChannels(provider.id, updatedChannels)
+                providerDao.updateProviderStats(provider.id, updatedChannels.size, System.currentTimeMillis())
+                Log.d(TAG, "Successfully synced ${updatedChannels.size} channels for '${provider.name}'")
+
+                // If this is the main provider, also update cached_tv.m3u
+                if (provider.isMain) {
+                    try {
+                        val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
+                        cacheFile.writeText(content, Charsets.UTF_8)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed writing cache file: ${e.message}")
+                    }
+                }
+
+                // Pre-cache logos
+                precacheChannelLogos(updatedChannels)
+
+                // Sync EPG if URL provided
+                val epgToSync = provider.epgUrl ?: result.epgUrl
+                if (!epgToSync.isNullOrEmpty()) {
+                    syncEPG(epgToSync)
+                }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to sync remote M3U playlist", e)
+            Log.e(TAG, "Failed syncing provider '${provider.name}'", e)
         }
     }
 

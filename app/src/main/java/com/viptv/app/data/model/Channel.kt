@@ -18,5 +18,6 @@ data class Channel(
     val drmType: String? = null,
     val drmLicenseUrl: String? = null,
     val drmKey: String? = null,
-    val orderIndex: Int = 0
+    val orderIndex: Int = 0,
+    val providerId: Long = 1
 )

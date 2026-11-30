@@ -17,11 +17,13 @@ import coil.load
 import com.viptv.app.R
 import com.viptv.app.VIPTVApplication
 import com.viptv.app.data.model.Channel
+import com.viptv.app.data.model.Provider
 import com.viptv.app.data.repository.ChannelRepository
 import com.viptv.app.databinding.ActivityMainBinding
 import com.viptv.app.player.TVPlayerManager
 import com.viptv.app.ui.adapter.CategoryItem
 import com.viptv.app.ui.adapter.CategoryTabAdapter
+import com.viptv.app.ui.adapter.ProviderAdapter
 import com.viptv.app.ui.adapter.QuickChannelAdapter
 import com.viptv.app.update.OTAUpdateManager
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var quickChannelAdapter: QuickChannelAdapter
     private var categoryTabAdapter: CategoryTabAdapter? = null
+    private lateinit var providerAdapter: ProviderAdapter
 
     private var allChannelsList: List<Channel> = emptyList()
     private var filteredChannelsList: List<Channel> = emptyList()
@@ -64,6 +67,9 @@ class MainActivity : AppCompatActivity() {
     private var isDrawerOpen = false
     private var isExitDialogShown = false
     private var isSettingsDialogShown = false
+    private var isProvidersOverlayShown = false
+    private var isAddEditOverlayShown = false
+    private var editingProvider: Provider? = null
     private var isUpdateDialogShown = false
     private lateinit var updateManager: OTAUpdateManager
     private var activeUpdateInfo: OTAUpdateManager.UpdateInfo? = null
@@ -81,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         initPlayer()
         initExitDialog()
         initSettingsDialog()
+        initProvidersDialog()
         initUpdateDialog()
         setupBackPressHandler()
         observeData()
@@ -90,13 +97,13 @@ class MainActivity : AppCompatActivity() {
             repository.initializeChannels()
         }
 
-        // Periodic 15-minute background auto-refresh for M3U playlist & DRM keys
+        // Periodic 15-minute background auto-refresh for all enabled providers & DRM keys
         lifecycleScope.launch {
             while (isActive) {
                 delay(15 * 60 * 1000L) // 15 minutes
                 try {
-                    Log.d(TAG, "Executing scheduled 15-minute background playlist auto-refresh...")
-                    repository.syncFromRemote()
+                    Log.d(TAG, "Executing scheduled 15-minute background multi-provider auto-refresh...")
+                    repository.syncAllEnabledProviders()
                 } catch (e: Exception) {
                     Log.w(TAG, "15-minute auto-refresh encountered non-critical error: ${e.message}")
                 }
@@ -225,6 +232,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleBackAction() {
+        if (isAddEditOverlayShown) {
+            hideAddEditProviderDialog()
+            return
+        }
+        if (isProvidersOverlayShown) {
+            hideProvidersDialog()
+            showSettingsDialog()
+            return
+        }
         if (isUpdateDialogShown) {
             if (activeUpdateInfo?.mandatory != true) {
                 hideUpdateDialog()
@@ -316,22 +332,28 @@ class MainActivity : AppCompatActivity() {
             updateSettingsUI()
         }
 
-        // 3. Force Sync Playlist button
+        // 3. Manage Playlists & Providers (OTT Navigator Style)
+        binding.btnSettingManageProviders.setOnClickListener {
+            hideSettingsDialog()
+            showProvidersDialog()
+        }
+
+        // 4. Force Sync All Active Playlists button
         binding.btnSettingSyncPlaylist.setOnClickListener {
             binding.btnSettingSyncPlaylist.text = "Syncing..."
             binding.btnSettingSyncPlaylist.isEnabled = false
             lifecycleScope.launch {
-                repository.syncFromRemote()
+                repository.syncAllEnabledProviders()
                 binding.btnSettingSyncPlaylist.text = "✅ Updated!"
                 binding.btnSettingSyncPlaylist.isEnabled = true
-                Toast.makeText(this@MainActivity, "Playlist updated from GitHub!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "All active playlists updated!", Toast.LENGTH_SHORT).show()
                 handler.postDelayed({
                     updateSettingsUI()
                 }, 1500)
             }
         }
 
-        // 4. Check for System OTA Update
+        // 5. Check for System OTA Update
         binding.btnSettingCheckUpdate.setOnClickListener {
             binding.btnSettingCheckUpdate.text = "Checking..."
             binding.btnSettingCheckUpdate.isEnabled = false
@@ -394,6 +416,169 @@ class MainActivity : AppCompatActivity() {
                 binding.flSettingsOverlay.visibility = View.GONE
             }
             .start()
+    }
+
+    // --- Provider Management (OTT Navigator Style) ---
+
+    private fun initProvidersDialog() {
+        providerAdapter = ProviderAdapter(
+            onToggle = { provider ->
+                lifecycleScope.launch {
+                    val newEnabled = !provider.isEnabled
+                    repository.toggleProvider(provider.id, newEnabled)
+                    Toast.makeText(this@MainActivity, "${provider.name}: ${if (newEnabled) "ENABLED" else "DISABLED"}", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onSync = { provider ->
+                lifecycleScope.launch {
+                    Toast.makeText(this@MainActivity, "Syncing ${provider.name}...", Toast.LENGTH_SHORT).show()
+                    repository.syncProvider(provider)
+                    Toast.makeText(this@MainActivity, "Sync complete: ${provider.name}", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onEdit = { provider ->
+                showAddEditProviderDialog(provider)
+            },
+            onDelete = { provider ->
+                showDeleteProviderConfirmation(provider)
+            }
+        )
+
+        binding.rvProviders.layoutManager = LinearLayoutManager(this)
+        binding.rvProviders.adapter = providerAdapter
+
+        binding.btnAddProvider.setOnClickListener {
+            showAddEditProviderDialog(null)
+        }
+
+        binding.btnCloseProviders.setOnClickListener {
+            hideProvidersDialog()
+            showSettingsDialog()
+        }
+
+        // Add / Edit Dialog Actions
+        binding.btnCancelAddEditProvider.setOnClickListener {
+            hideAddEditProviderDialog()
+        }
+
+        binding.btnSaveAddEditProvider.setOnClickListener {
+            saveProviderInput()
+        }
+    }
+
+    private fun showProvidersDialog() {
+        if (isDrawerOpen) closeQuickGuide()
+        if (isExitDialogShown) hideExitDialog()
+        if (isSettingsDialogShown) hideSettingsDialog()
+        if (isUpdateDialogShown) hideUpdateDialog()
+
+        isProvidersOverlayShown = true
+        binding.flProvidersOverlay.apply {
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate().alpha(1f).setDuration(160).start()
+        }
+        binding.btnAddProvider.postDelayed({
+            binding.btnAddProvider.requestFocus()
+        }, 100)
+    }
+
+    private fun hideProvidersDialog() {
+        if (!isProvidersOverlayShown) return
+        isProvidersOverlayShown = false
+        binding.flProvidersOverlay.animate()
+            .alpha(0f)
+            .setDuration(140)
+            .withEndAction {
+                binding.flProvidersOverlay.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun showAddEditProviderDialog(provider: Provider?) {
+        editingProvider = provider
+        isAddEditOverlayShown = true
+
+        if (provider != null) {
+            binding.tvAddEditProviderTitle.text = "Edit Provider"
+            binding.etProviderNameInput.setText(provider.name)
+            binding.etProviderM3uInput.setText(provider.m3uUrl)
+            binding.etProviderEpgInput.setText(provider.epgUrl ?: "")
+        } else {
+            binding.tvAddEditProviderTitle.text = "Add New Provider"
+            binding.etProviderNameInput.setText("")
+            binding.etProviderM3uInput.setText("")
+            binding.etProviderEpgInput.setText("")
+        }
+
+        binding.flAddEditProviderOverlay.apply {
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate().alpha(1f).setDuration(160).start()
+        }
+        binding.etProviderNameInput.postDelayed({
+            binding.etProviderNameInput.requestFocus()
+        }, 100)
+    }
+
+    private fun hideAddEditProviderDialog() {
+        if (!isAddEditOverlayShown) return
+        isAddEditOverlayShown = false
+        binding.flAddEditProviderOverlay.animate()
+            .alpha(0f)
+            .setDuration(140)
+            .withEndAction {
+                binding.flAddEditProviderOverlay.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun saveProviderInput() {
+        val name = binding.etProviderNameInput.text.toString().trim()
+        val m3u = binding.etProviderM3uInput.text.toString().trim()
+        val epg = binding.etProviderEpgInput.text.toString().trim().ifEmpty { null }
+
+        if (name.isEmpty()) {
+            Toast.makeText(this, "Please enter a provider name", Toast.LENGTH_SHORT).show()
+            binding.etProviderNameInput.requestFocus()
+            return
+        }
+
+        if (m3u.isEmpty() || (!m3u.startsWith("http://") && !m3u.startsWith("https://"))) {
+            Toast.makeText(this, "Please enter a valid HTTP/HTTPS M3U URL", Toast.LENGTH_SHORT).show()
+            binding.etProviderM3uInput.requestFocus()
+            return
+        }
+
+        val current = editingProvider
+        lifecycleScope.launch {
+            if (current != null) {
+                repository.updateCustomProvider(current.id, name, m3u, epg)
+                Toast.makeText(this@MainActivity, "Provider updated & syncing: $name", Toast.LENGTH_SHORT).show()
+            } else {
+                repository.addCustomProvider(name, m3u, epg)
+                Toast.makeText(this@MainActivity, "Provider added & syncing: $name", Toast.LENGTH_SHORT).show()
+            }
+            hideAddEditProviderDialog()
+        }
+    }
+
+    private fun showDeleteProviderConfirmation(provider: Provider) {
+        if (provider.isMain) {
+            Toast.makeText(this, "Main VIPTV provider cannot be deleted", Toast.LENGTH_SHORT).show()
+            return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Delete Provider")
+            .setMessage("Are you sure you want to remove '${provider.name}' and all its channels?")
+            .setPositiveButton("Delete") { _, _ ->
+                lifecycleScope.launch {
+                    repository.deleteCustomProvider(provider.id)
+                    Toast.makeText(this@MainActivity, "Deleted: ${provider.name}", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // --- STB OTA Update Dialog ---
@@ -479,7 +664,7 @@ class MainActivity : AppCompatActivity() {
     private fun observeData() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                // Collect All Channels
+                // Collect All Channels from Active Providers
                 launch {
                     repository.allChannels.collectLatest { channels ->
                         allChannelsList = channels
@@ -494,9 +679,29 @@ class MainActivity : AppCompatActivity() {
                                 val target = channels.find { it.channelNumber == lastNum } ?: channels.first()
                                 currentCategory = target.group.ifEmpty { "All" }
                                 tuneToChannel(target)
+                            } else {
+                                // If current channel is no longer active (its provider was disabled), switch to first available channel
+                                if (!channels.any { it.id == currentChannel?.id }) {
+                                    tuneToChannel(channels.first())
+                                }
                             }
                             filterChannelsByCategory(currentCategory)
+                        } else {
+                            // All providers disabled
+                            currentChannel = null
+                            playerManager.stop()
+                            binding.flNoSignalOverlay.visibility = View.VISIBLE
+                            quickChannelAdapter.submitList(emptyList())
                         }
+                    }
+                }
+
+                // Collect Providers (OTT Navigator Style)
+                launch {
+                    repository.allProviders.collectLatest { providers ->
+                        providerAdapter.submitList(providers)
+                        val activeCount = providers.count { it.isEnabled }
+                        binding.btnSettingManageProviders.text = "📡 Manage ($activeCount Active)"
                     }
                 }
             }
@@ -867,6 +1072,16 @@ class MainActivity : AppCompatActivity() {
 
             // 1. If Exit Dialog is open:
             if (isExitDialogShown) {
+                return super.dispatchKeyEvent(event)
+            }
+
+            // 1b. If Add/Edit Provider Dialog is open:
+            if (isAddEditOverlayShown) {
+                return super.dispatchKeyEvent(event)
+            }
+
+            // 1c. If Providers Dialog is open:
+            if (isProvidersOverlayShown) {
                 return super.dispatchKeyEvent(event)
             }
 

@@ -503,6 +503,15 @@ class TVPlayerManager(private val context: Context) {
         playerView.resizeMode = resizeMode
     }
 
+    fun stop() {
+        resolveJob?.cancel()
+        retryJob?.cancel()
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        currentChannel = null
+        _playbackState.value = PlaybackState.Idle
+    }
+
     fun release() {
         resolveJob?.cancel()
         retryJob?.cancel()

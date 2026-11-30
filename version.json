@@ -1,8 +1,8 @@
 {
-  "versionCode": 5,
-  "versionName": "1.0.4",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.4.apk",
+  "versionCode": 6,
+  "versionName": "1.0.5",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.5.apk",
   "releaseDate": "2026-11-30",
-  "releaseNotes": "• Real-Time Dish TV XMLTV EPG Support with Live Schedules\n• Streaming GZIP XMLTV Ingestion & Room DB Caching (<2MB heap)\n• Real-Time Program Titles, Elapsed Progress Bar & Next Show Preview\n• Frosted Glass Channel Guide with Live Program Subtitles\n• Exact TMS TVG-ID Mappings with Resilient Name & Alias Matcher",
+  "releaseNotes": "• Multi-Provider Support in Settings (OTT Navigator Style)\n• Built-in VIPTV Main Provider is Protected (Locked from edit/delete, toggleable)\n• Add, Edit, Delete and Enable/Disable Custom M3U Playlists\n• Real-Time Dish TV XMLTV EPG Support with Live Schedules\n• Instant 0ms Provider Channel Filtering & Background Auto-Sync",
   "mandatory": false
 }
