@@ -3,6 +3,9 @@ package com.viptv.app.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import coil.Coil
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.viptv.app.data.local.ChannelDao
 import com.viptv.app.data.model.Channel
 import com.viptv.app.data.parser.M3UParser
@@ -11,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
@@ -30,6 +34,7 @@ class ChannelRepository(
     companion object {
         private const val TAG = "ChannelRepository"
         const val DEFAULT_M3U_URL = "https://raw.githubusercontent.com/ketupatel255/viptv/main/m3u/tv.m3u"
+        private const val CACHE_FILE_NAME = "cached_tv.m3u"
         private const val KEY_LAST_CHANNEL_NUMBER = "key_last_channel_number"
         private const val KEY_PREV_CHANNEL_NUMBER = "key_prev_channel_number"
         private const val KEY_AUTO_BOOT = "key_auto_boot"
@@ -59,10 +64,34 @@ class ChannelRepository(
     suspend fun initializeChannels() = withContext(Dispatchers.IO) {
         val count = channelDao.getChannelCount()
         if (count == 0) {
-            Log.d(TAG, "DB is empty. Loading bundled assets/tv.m3u...")
-            loadFromAssets()
+            // 1. Try reading from persistent cached M3U file in app storage (0ms instant startup)
+            val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
+            if (cacheFile.exists() && cacheFile.length() > 0) {
+                try {
+                    val cachedChannels = M3UParser.parse(cacheFile.inputStream())
+                    if (cachedChannels.isNotEmpty()) {
+                        channelDao.insertChannels(cachedChannels)
+                        Log.d(TAG, "Loaded ${cachedChannels.size} channels from persistent cached_tv.m3u")
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error loading cached_tv.m3u", e)
+                }
+            }
+
+            // 2. Fallback to bundled asset if cache file not found
+            if (channelDao.getChannelCount() == 0) {
+                Log.d(TAG, "DB and cache are empty. Loading bundled assets/tv.m3u...")
+                loadFromAssets()
+            }
         }
-        // Then attempt background sync with GitHub repository
+
+        // 3. Immediately pre-cache logos of existing channels from disk
+        val existing = channelDao.getAllChannelsSync()
+        if (existing.isNotEmpty()) {
+            precacheChannelLogos(existing)
+        }
+
+        // 4. Then sync latest updates from GitHub in background
         syncFromRemote(DEFAULT_M3U_URL)
     }
 
@@ -73,6 +102,17 @@ class ChannelRepository(
             if (channels.isNotEmpty()) {
                 channelDao.insertChannels(channels)
                 Log.d(TAG, "Loaded ${channels.size} channels from bundled assets.")
+                // Also write to persistent cache file
+                try {
+                    val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
+                    context.assets.open("tv.m3u").use { input ->
+                        cacheFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not mirror assets to cache file: ${e.message}")
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error loading bundled assets/tv.m3u", e)
@@ -85,14 +125,16 @@ class ChannelRepository(
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "VIPTV-AndroidTV/1.0")
+                .header("Cache-Control", "no-cache")
                 .build()
 
             val response = httpClient.newCall(request).execute()
             if (response.isSuccessful) {
-                response.body?.byteStream()?.let { inputStream ->
-                    val remoteChannels = M3UParser.parse(inputStream)
+                val content = response.body?.string()
+                if (!content.isNullOrEmpty()) {
+                    val remoteChannels = M3UParser.parse(content.byteInputStream())
                     if (remoteChannels.isNotEmpty()) {
-                        // Preserve favorites
+                        // 1. Preserve existing favorites
                         val existingChannels = channelDao.getAllChannelsSync()
                         val favoriteStreamUrls = existingChannels.filter { it.isFavorite }.map { it.streamUrl }.toSet()
 
@@ -104,8 +146,21 @@ class ChannelRepository(
                             }
                         }
 
+                        // 2. Replace DB channels atomically
                         channelDao.replaceAll(updatedChannels)
                         Log.d(TAG, "Successfully synced ${updatedChannels.size} channels from GitHub.")
+
+                        // 3. Persist M3U string into local cache file for instant offline startup
+                        try {
+                            val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
+                            cacheFile.writeText(content, Charsets.UTF_8)
+                            Log.d(TAG, "Saved ${cacheFile.length()} bytes into local $CACHE_FILE_NAME")
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed writing cache file: ${e.message}")
+                        }
+
+                        // 4. Pre-cache logos into Coil persistent disk cache
+                        precacheChannelLogos(updatedChannels)
                     }
                 }
             } else {
@@ -113,6 +168,26 @@ class ChannelRepository(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to sync remote M3U playlist", e)
+        }
+    }
+
+    // Pre-cache all channel logos into Coil persistent disk cache
+    private fun precacheChannelLogos(channels: List<Channel>) {
+        try {
+            val imageLoader = Coil.imageLoader(context)
+            for (channel in channels) {
+                if (channel.logoUrl.isNotEmpty() && channel.logoUrl.startsWith("http")) {
+                    val req = ImageRequest.Builder(context)
+                        .data(channel.logoUrl)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                    imageLoader.enqueue(req)
+                }
+            }
+            Log.d(TAG, "Enqueued pre-caching for ${channels.size} channel logos")
+        } catch (e: Exception) {
+            Log.w(TAG, "Logo pre-caching encountered non-critical error: ${e.message}")
         }
     }
 

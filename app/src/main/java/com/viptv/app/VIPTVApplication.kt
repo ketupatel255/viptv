@@ -62,15 +62,16 @@ class VIPTVApplication : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(0.30)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(50L * 1024 * 1024) // 50MB disk cache for channel logos
+                    .maxSizeBytes(100L * 1024 * 1024) // 100MB persistent disk cache for channel logos
                     .build()
             }
+            .respectCacheHeaders(false) // Cache images regardless of upstream Cache-Control headers
             .okHttpClient {
                 OkHttpClient.Builder()
                     .connectTimeout(10, TimeUnit.SECONDS)

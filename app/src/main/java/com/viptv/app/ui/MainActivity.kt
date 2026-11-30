@@ -26,6 +26,7 @@ import com.viptv.app.ui.adapter.QuickChannelAdapter
 import com.viptv.app.update.OTAUpdateManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Calendar
@@ -80,9 +81,22 @@ class MainActivity : AppCompatActivity() {
         setupBackPressHandler()
         observeData()
 
-        // Initialize repository data (loads assets/tv.m3u & syncs remote)
+        // Initialize repository data (loads persistent cached M3U / assets & syncs remote)
         lifecycleScope.launch {
             repository.initializeChannels()
+        }
+
+        // Periodic 15-minute background auto-refresh for M3U playlist & DRM keys
+        lifecycleScope.launch {
+            while (isActive) {
+                delay(15 * 60 * 1000L) // 15 minutes
+                try {
+                    Log.d(TAG, "Executing scheduled 15-minute background playlist auto-refresh...")
+                    repository.syncFromRemote()
+                } catch (e: Exception) {
+                    Log.w(TAG, "15-minute auto-refresh encountered non-critical error: ${e.message}")
+                }
+            }
         }
 
         // Automatic OTA Update Check on Startup (checks GitHub repository)
