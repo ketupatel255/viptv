@@ -1,4 +1,4 @@
-#EXTM3U
+#EXTM3U x-tvg-url="https://whythishome.github.io/epg/guides/dishtv.in_en.xml.gz"
 #EXTINF:-1 tvg-id="10541" tvg-logo="https://prodcdn1.wavespb.com/shows/thumbnail/1323303185Frame_207.webp" group-title="News", DD News
 https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/0811cd8c37ca4c409d5385a6cd2fa18b/index.m3u8
 
