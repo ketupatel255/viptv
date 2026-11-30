@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var isSettingsDialogShown = false
     private var isProvidersOverlayShown = false
     private var isAddEditOverlayShown = false
+    private var isAboutOverlayShown = false
     private var editingProvider: Provider? = null
     private var isUpdateDialogShown = false
     private lateinit var updateManager: OTAUpdateManager
@@ -177,6 +178,7 @@ class MainActivity : AppCompatActivity() {
                                 binding.pbBannerBuffering.visibility = View.GONE
                                 binding.tvBannerError.visibility = View.GONE
                                 binding.flNoSignalOverlay.visibility = View.GONE
+                                playerManager.setAspectRatio(binding.playerView, repository.getAspectRatioMode())
                             }
                             is TVPlayerManager.PlaybackState.Error -> {
                                 binding.pbBannerBuffering.visibility = View.GONE
@@ -234,6 +236,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleBackAction() {
+        if (isAboutOverlayShown) {
+            hideAboutDialog()
+            return
+        }
         if (isAddEditOverlayShown) {
             hideAddEditProviderDialog()
             return
@@ -323,10 +329,10 @@ class MainActivity : AppCompatActivity() {
             showSettingsDialog()
         }
 
-        // 1. Aspect Ratio toggle button
+        // 1. Aspect Ratio toggle button (Cycles 5 modes: Auto, 16:9, 4:3, Zoom, Stretch)
         binding.btnSettingAspectRatio.setOnClickListener {
             val currentMode = repository.getAspectRatioMode()
-            val nextMode = (currentMode + 1) % 4
+            val nextMode = (currentMode + 1) % 5
             repository.setAspectRatioMode(nextMode)
             playerManager.setAspectRatio(binding.playerView, nextMode)
             updateSettingsUI()
@@ -378,14 +384,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 5. Close Settings button
+        // 6. About App button (Ketu Tech)
+        binding.btnSettingAbout.setOnClickListener {
+            showAboutDialog()
+        }
+
+        binding.btnAboutClose.setOnClickListener {
+            hideAboutDialog()
+        }
+
+        // Close Settings button
         binding.btnSettingClose.setOnClickListener {
             hideSettingsDialog()
         }
     }
 
     private fun updateSettingsUI() {
-        val aspectNames = arrayOf("Auto / Fit", "16:9 (Stretch)", "Zoom (Crop)", "4:3 (Classic)")
+        val aspectNames = arrayOf("Auto / Fit", "16:9 (Wide)", "4:3 (Classic)", "Zoom (Crop)", "Stretch (Full)")
         binding.btnSettingAspectRatio.text = aspectNames.getOrElse(repository.getAspectRatioMode()) { "Auto / Fit" }
 
         val bootEnabled = repository.isAutoBootEnabled()
@@ -396,10 +411,38 @@ class MainActivity : AppCompatActivity() {
         binding.btnSettingCheckUpdate.text = "⚡ Check Update"
     }
 
+    private fun showAboutDialog() {
+        isAboutOverlayShown = true
+        val (vName, _) = updateManager.getCurrentAppVersion()
+        binding.tvAboutVersion.text = "v$vName (Official Release)"
+        binding.flAboutOverlay.apply {
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate().alpha(1f).setDuration(160).start()
+        }
+        binding.btnAboutClose.postDelayed({
+            binding.btnAboutClose.requestFocus()
+        }, 100)
+    }
+
+    private fun hideAboutDialog() {
+        if (!isAboutOverlayShown) return
+        isAboutOverlayShown = false
+        binding.flAboutOverlay.animate()
+            .alpha(0f)
+            .setDuration(140)
+            .withEndAction {
+                binding.flAboutOverlay.visibility = View.GONE
+            }
+            .start()
+        binding.btnSettingAbout.requestFocus()
+    }
+
     private fun showSettingsDialog() {
         if (isDrawerOpen) closeQuickGuide()
         if (isExitDialogShown) hideExitDialog()
         if (isUpdateDialogShown) hideUpdateDialog()
+        if (isAboutOverlayShown) hideAboutDialog()
 
         isSettingsDialogShown = true
         updateSettingsUI()
@@ -1078,10 +1121,10 @@ class MainActivity : AppCompatActivity() {
             if (keyCode == KeyEvent.KEYCODE_PROG_GREEN) {
                 // Green: Aspect Ratio / Other Genres
                 val currentMode = repository.getAspectRatioMode()
-                val nextMode = (currentMode + 1) % 4
+                val nextMode = (currentMode + 1) % 5
                 repository.setAspectRatioMode(nextMode)
                 playerManager.setAspectRatio(binding.playerView, nextMode)
-                val aspectNames = arrayOf("Auto / Fit", "16:9 (Stretch)", "Zoom (Crop)", "4:3 (Classic)")
+                val aspectNames = arrayOf("Auto / Fit", "16:9 (Wide)", "4:3 (Classic)", "Zoom (Crop)", "Stretch (Full)")
                 Toast.makeText(this, "Aspect Ratio: ${aspectNames[nextMode]}", Toast.LENGTH_SHORT).show()
                 return true
             }
@@ -1101,8 +1144,19 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
 
+            // 0c. Back Key handling for all dialogs and overlays
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                handleBackAction()
+                return true
+            }
+
             // 1. If Exit Dialog is open:
             if (isExitDialogShown) {
+                return super.dispatchKeyEvent(event)
+            }
+
+            // 1a. If About Dialog is open:
+            if (isAboutOverlayShown) {
                 return super.dispatchKeyEvent(event)
             }
 

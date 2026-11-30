@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
+import android.view.Gravity
+import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -730,14 +732,56 @@ class TVPlayerManager(private val context: Context) {
     }
 
     fun setAspectRatio(playerView: PlayerView, mode: Int) {
-        val resizeMode = when (mode) {
-            0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT // Default / Auto
-            1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL // Stretch 16:9
-            2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM // Crop / Zoom
-            3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH // 4:3
-            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        val dm = playerView.resources.displayMetrics
+        val screenWidth = dm.widthPixels
+        val screenHeight = dm.heightPixels
+
+        when (mode) {
+            0 -> { // Auto / Fit (Native broadcast aspect ratio)
+                playerView.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+            1 -> { // 16:9 (Widescreen)
+                val targetWidth = minOf(screenWidth, (screenHeight * 16) / 9)
+                val targetHeight = (targetWidth * 9) / 16
+                playerView.layoutParams = FrameLayout.LayoutParams(targetWidth, targetHeight, Gravity.CENTER)
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+            }
+            2 -> { // 4:3 (Classic TV Pillarbox)
+                val targetWidth = (screenHeight * 4) / 3
+                playerView.layoutParams = FrameLayout.LayoutParams(targetWidth, screenHeight, Gravity.CENTER)
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+            }
+            3 -> { // Zoom (Crop to fill 100% full screen preserving proportions)
+                playerView.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            }
+            4 -> { // Stretch (Fill 100% full screen)
+                playerView.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+            }
+            else -> {
+                playerView.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
         }
-        playerView.resizeMode = resizeMode
+        playerView.requestLayout()
     }
 
     fun stop() {

@@ -1,6 +1,7 @@
 package com.viptv.app.ui.adapter
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.viptv.app.databinding.ItemCategoryVerticalBinding
@@ -146,7 +147,16 @@ class CategoryTabAdapter(
 
         fun bind(category: CategoryItem, isSelected: Boolean) {
             binding.tvCategoryTitle.text = category.name
-            binding.tvCategoryCount.text = category.count.toString()
+
+            // Hide count badge for Settings or empty categories (clean STB style)
+            val isSettings = category.name.contains("setting", ignoreCase = true)
+            if (isSettings || category.count <= 0) {
+                binding.tvCategoryCount.visibility = View.GONE
+            } else {
+                binding.tvCategoryCount.visibility = View.VISIBLE
+                binding.tvCategoryCount.text = category.count.toString()
+            }
+
             binding.root.isSelected = isSelected
 
             // Set iconic category symbol (Image 2 style)
