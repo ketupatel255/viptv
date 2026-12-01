@@ -138,9 +138,9 @@ class CategoryTabAdapter(
 
                         onCategoryFocused(categories[position])
                     }
-                    view.animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start()
+                    view.animate().scaleX(1.02f).scaleY(1.02f).setDuration(90).start()
                 } else {
-                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(100).start()
+                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(90).start()
                 }
             }
         }

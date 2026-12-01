@@ -559,17 +559,18 @@
     <!-- 4. Left Sliding Transparent Glass Channel Guide (Image 2 Reference) -->
     <LinearLayout
         android:id="@+id/llQuickGuideDrawer"
-        android:layout_width="560dp"
+        android:layout_width="650dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@color/glass_guide_bg"
         android:clickable="true"
-        android:focusable="true"
+        android:clipChildren="true"
+        android:focusable="false"
         android:orientation="vertical"
-        android:paddingStart="24dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="24dp"
-        android:paddingBottom="14dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="10dp"
         android:visibility="gone">
 
         <!-- Header: "Guide" (Image 2) -->
@@ -585,7 +586,7 @@
                 android:layout_weight="1"
                 android:text="Guide"
                 android:textColor="@color/white"
-                android:textSize="26sp"
+                android:textSize="24sp"
                 android:textStyle="bold" />
 
             <!-- Total Channels Badge -->
@@ -606,12 +607,13 @@
         <LinearLayout
             android:id="@+id/btnGuideFilterPill"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="12dp"
+            android:layout_height="32dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
             android:background="@drawable/bg_glass_pill"
+            android:focusable="false"
             android:gravity="center_vertical"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="12dp">
 
             <ImageView
                 android:layout_width="16dp"
@@ -625,7 +627,7 @@
                 android:layout_marginStart="8dp"
                 android:text="All Languages"
                 android:textColor="@color/white"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -634,18 +636,23 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
+            android:clipChildren="true"
             android:orientation="horizontal">
 
-            <!-- Left Column: Categories with Icons & Gradient Highlight (Image 2) -->
+            <!-- Left Column: Categories with Icons & Full Category Name -->
             <LinearLayout
-                android:layout_width="190dp"
+                android:layout_width="260dp"
                 android:layout_height="match_parent"
+                android:clipChildren="true"
                 android:orientation="vertical">
 
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvCategoryTabs"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:descendantFocusability="afterDescendants"
                     android:scrollbars="none" />
             </LinearLayout>
 
@@ -656,18 +663,19 @@
                 android:layout_marginHorizontal="8dp"
                 android:background="#20FFFFFF" />
 
-            <!-- Right Column: Channels in selected Category (Glass Card Tiles) -->
+            <!-- Right Column: Channels in selected Category (Compact Glass Tiles) -->
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:clipChildren="true"
                 android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/tvActiveCategoryTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="4dp"
                     android:layout_marginStart="6dp"
                     android:ellipsize="end"
                     android:maxLines="1"
@@ -680,6 +688,9 @@
                     android:id="@+id/rvQuickChannels"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:descendantFocusability="afterDescendants"
                     android:scrollbars="vertical" />
             </LinearLayout>
         </LinearLayout>
@@ -688,7 +699,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:gravity="center"
             android:text="[◄ / ►] Switch Column  |  [OK] Tune  |  [BACK] Close"
             android:textColor="@color/stb_text_secondary"
@@ -702,7 +713,7 @@
         android:layout_height="match_parent"
         android:background="#FF070B16"
         android:clickable="true"
-        android:focusable="true"
+        android:focusable="false"
         android:visibility="gone">
 
         <LinearLayout
@@ -1256,7 +1267,7 @@
         android:layout_height="match_parent"
         android:background="#FF070B16"
         android:clickable="true"
-        android:focusable="true"
+        android:focusable="false"
         android:visibility="gone">
 
         <LinearLayout
@@ -1311,6 +1322,8 @@
                     android:background="@drawable/bg_settings_btn_selector"
                     android:clickable="true"
                     android:focusable="true"
+                    android:nextFocusDown="@+id/rvProviders"
+                    android:nextFocusUp="@+id/btnAddProvider"
                     android:text="＋ Add New Provider"
                     android:textAllCaps="false"
                     android:textColor="@color/stb_cyan"
@@ -1332,6 +1345,9 @@
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:clipToPadding="false"
+                android:descendantFocusability="afterDescendants"
+                android:nextFocusDown="@+id/btnCloseProviders"
+                android:nextFocusUp="@+id/btnAddProvider"
                 android:paddingVertical="4dp" />
 
             <!-- Bottom Navigation Bar -->
@@ -1357,6 +1373,8 @@
                     android:background="@drawable/bg_dialog_btn_selector"
                     android:clickable="true"
                     android:focusable="true"
+                    android:nextFocusDown="@+id/btnCloseProviders"
+                    android:nextFocusUp="@+id/rvProviders"
                     android:text="◄ Back to Settings"
                     android:textAllCaps="false"
                     android:textColor="@color/stb_text_primary"
@@ -1375,135 +1393,267 @@
         android:layout_height="match_parent"
         android:background="#E6000000"
         android:clickable="true"
-        android:focusable="true"
+        android:elevation="16dp"
+        android:focusable="false"
         android:visibility="gone">
 
-        <LinearLayout
-            android:layout_width="560dp"
+        <ScrollView
+            android:layout_width="600dp"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_settings_card"
-            android:orientation="vertical"
-            android:padding="24dp">
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="10dp"
+            android:scrollbars="none">
 
-            <TextView
-                android:id="@+id/tvAddEditProviderTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Add New Provider"
-                android:textColor="@color/stb_cyan"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginVertical="12dp"
-                android:background="#2E3B55" />
-
-            <!-- Field 1: Provider Name -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Provider Name *"
-                android:textColor="@color/stb_text_primary"
-                android:textSize="13sp" />
-
-            <EditText
-                android:id="@+id/etProviderNameInput"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_glass_channel_item"
-                android:hint="e.g. My Sports IPTV"
-                android:textColorHint="#60FFFFFF"
-                android:inputType="text"
-                android:paddingHorizontal="12dp"
-                android:textColor="@color/white"
-                android:textSize="14sp" />
-
-            <!-- Field 2: M3U Playlist URL -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="M3U Playlist URL *"
-                android:textColor="@color/stb_text_primary"
-                android:textSize="13sp" />
-
-            <EditText
-                android:id="@+id/etProviderM3uInput"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_glass_channel_item"
-                android:hint="https://example.com/playlist.m3u"
-                android:textColorHint="#60FFFFFF"
-                android:inputType="textUri"
-                android:paddingHorizontal="12dp"
-                android:textColor="@color/white"
-                android:textSize="14sp" />
-
-            <!-- Field 3: EPG XMLTV URL (Optional) -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="EPG XMLTV Guide URL (Optional)"
-                android:textColor="@color/stb_text_primary"
-                android:textSize="13sp" />
-
-            <EditText
-                android:id="@+id/etProviderEpgInput"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_glass_channel_item"
-                android:hint="https://example.com/epg.xml.gz"
-                android:textColorHint="#60FFFFFF"
-                android:inputType="textUri"
-                android:paddingHorizontal="12dp"
-                android:textColor="@color/white"
-                android:textSize="14sp" />
-
-            <!-- Action Buttons -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:orientation="horizontal">
+                android:background="@drawable/bg_settings_card"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="14dp">
 
-                <Button
-                    android:id="@+id/btnCancelAddEditProvider"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_dialog_btn_selector"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:text="Cancel"
-                    android:textAllCaps="false"
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvAddEditProviderTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Add New Provider"
+                        android:textColor="@color/stb_cyan"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:gravity="end"
+                        android:text="[▲/▼] Move  •  [OK] Type  •  [BACK] Close"
+                        android:textColor="#80FFFFFF"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="8dp"
+                    android:background="#2E3B55" />
+
+                <!-- Field 1: Provider Name -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Provider Name *"
                     android:textColor="@color/stb_text_primary"
-                    android:textSize="14sp" />
+                    android:textSize="11.5sp" />
 
-                <Button
-                    android:id="@+id/btnSaveAddEditProvider"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_settings_btn_selector"
+                <FrameLayout
+                    android:id="@+id/rowProviderName"
+                    android:layout_width="match_parent"
+                    android:layout_height="36dp"
+                    android:layout_marginTop="2dp"
+                    android:background="@drawable/bg_edittext_selector"
                     android:clickable="true"
                     android:focusable="true"
-                    android:text="Save &amp; Sync"
-                    android:textAllCaps="false"
-                    android:textColor="@color/stb_cyan"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:nextFocusDown="@+id/rowProviderM3u"
+                    android:nextFocusUp="@+id/rowProviderName">
+
+                    <EditText
+                        android:id="@+id/etProviderNameInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@android:color/transparent"
+                        android:focusable="false"
+                        android:focusableInTouchMode="false"
+                        android:hint="Press [OK] to enter provider name"
+                        android:imeOptions="actionNext"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:paddingHorizontal="12dp"
+                        android:singleLine="true"
+                        android:textColor="@color/white"
+                        android:textColorHint="#70FFFFFF"
+                        android:textSize="13sp" />
+                </FrameLayout>
+
+                <!-- Field 2: M3U Playlist URL -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="M3U Playlist URL *"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="11.5sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <FrameLayout
+                        android:id="@+id/rowProviderM3u"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_edittext_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:nextFocusDown="@+id/rowProviderEpg"
+                        android:nextFocusRight="@+id/btnPasteM3uUrl"
+                        android:nextFocusUp="@+id/rowProviderName">
+
+                        <EditText
+                            android:id="@+id/etProviderM3uInput"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:focusable="false"
+                            android:focusableInTouchMode="false"
+                            android:hint="Press [OK] to type or Paste ->"
+                            android:imeOptions="actionNext"
+                            android:inputType="textUri"
+                            android:maxLines="1"
+                            android:paddingHorizontal="12dp"
+                            android:singleLine="true"
+                            android:textColor="@color/white"
+                            android:textColorHint="#70FFFFFF"
+                            android:textSize="13sp" />
+                    </FrameLayout>
+
+                    <Button
+                        android:id="@+id/btnPasteM3uUrl"
+                        android:layout_width="86dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_settings_btn_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:nextFocusDown="@+id/rowProviderEpg"
+                        android:nextFocusLeft="@+id/rowProviderM3u"
+                        android:nextFocusUp="@+id/rowProviderName"
+                        android:text="📋 Paste"
+                        android:textAllCaps="false"
+                        android:textColor="@color/stb_cyan"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Field 3: EPG XMLTV URL (Optional) -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="EPG XMLTV Guide URL (Optional)"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="11.5sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <FrameLayout
+                        android:id="@+id/rowProviderEpg"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_edittext_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:nextFocusDown="@+id/btnSaveAddEditProvider"
+                        android:nextFocusRight="@+id/btnPasteEpgUrl"
+                        android:nextFocusUp="@+id/rowProviderM3u">
+
+                        <EditText
+                            android:id="@+id/etProviderEpgInput"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:focusable="false"
+                            android:focusableInTouchMode="false"
+                            android:hint="https://example.com/epg.xml.gz"
+                            android:imeOptions="actionDone"
+                            android:inputType="textUri"
+                            android:maxLines="1"
+                            android:paddingHorizontal="12dp"
+                            android:singleLine="true"
+                            android:textColor="@color/white"
+                            android:textColorHint="#70FFFFFF"
+                            android:textSize="13sp" />
+                    </FrameLayout>
+
+                    <Button
+                        android:id="@+id/btnPasteEpgUrl"
+                        android:layout_width="86dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_settings_btn_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:nextFocusDown="@+id/btnSaveAddEditProvider"
+                        android:nextFocusLeft="@+id/rowProviderEpg"
+                        android:nextFocusUp="@+id/btnPasteM3uUrl"
+                        android:text="📋 Paste"
+                        android:textAllCaps="false"
+                        android:textColor="@color/stb_cyan"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Action Buttons -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnCancelAddEditProvider"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_dialog_btn_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:nextFocusDown="@+id/btnCancelAddEditProvider"
+                        android:nextFocusRight="@+id/btnSaveAddEditProvider"
+                        android:nextFocusUp="@+id/rowProviderEpg"
+                        android:text="Cancel"
+                        android:textAllCaps="false"
+                        android:textColor="@color/stb_text_primary"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnSaveAddEditProvider"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_settings_btn_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:nextFocusDown="@+id/btnSaveAddEditProvider"
+                        android:nextFocusLeft="@+id/btnCancelAddEditProvider"
+                        android:nextFocusUp="@+id/rowProviderEpg"
+                        android:text="Save &amp; Sync"
+                        android:textAllCaps="false"
+                        android:textColor="@color/stb_cyan"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
 
             </LinearLayout>
-
-        </LinearLayout>
+        </ScrollView>
 
     </FrameLayout>
 
@@ -1514,7 +1664,7 @@
         android:layout_height="match_parent"
         android:background="#D9000000"
         android:clickable="true"
-        android:focusable="true"
+        android:focusable="false"
         android:visibility="gone">
 
         <LinearLayout
@@ -1599,7 +1749,7 @@
         android:layout_height="match_parent"
         android:background="#D9000000"
         android:clickable="true"
-        android:focusable="true"
+        android:focusable="false"
         android:visibility="gone">
 
         <LinearLayout
@@ -1768,7 +1918,7 @@
         android:layout_height="match_parent"
         android:background="#FF070B16"
         android:clickable="true"
-        android:focusable="true"
+        android:focusable="false"
         android:visibility="gone">
 
         <LinearLayout

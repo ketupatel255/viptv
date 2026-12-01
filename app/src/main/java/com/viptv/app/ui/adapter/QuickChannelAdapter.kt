@@ -16,11 +16,17 @@ class QuickChannelAdapter(
     private val onChannelLongClick: (Channel) -> Unit
 ) : ListAdapter<Channel, QuickChannelAdapter.ChannelViewHolder>(ChannelDiffCallback()) {
 
+    companion object {
+        private const val PAYLOAD_EPG = "payload_epg"
+    }
+
     private var programMap: Map<Int, String> = emptyMap()
 
     fun setPrograms(map: Map<Int, String>) {
         programMap = map
-        notifyDataSetChanged()
+        if (itemCount > 0) {
+            notifyItemRangeChanged(0, itemCount, PAYLOAD_EPG)
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ChannelViewHolder {
@@ -34,6 +40,14 @@ class QuickChannelAdapter(
 
     override fun onBindViewHolder(holder: ChannelViewHolder, position: Int) {
         holder.bind(getItem(position))
+    }
+
+    override fun onBindViewHolder(holder: ChannelViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains(PAYLOAD_EPG)) {
+            holder.bindProgram(getItem(position))
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
     }
 
     inner class ChannelViewHolder(
@@ -61,17 +75,14 @@ class QuickChannelAdapter(
             // TV Focus Elevation & Scale
             binding.root.setOnFocusChangeListener { view, hasFocus ->
                 if (hasFocus) {
-                    view.animate().scaleX(1.03f).scaleY(1.03f).setDuration(120).start()
+                    view.animate().scaleX(1.015f).scaleY(1.015f).setDuration(100).start()
                 } else {
-                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start()
+                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(100).start()
                 }
             }
         }
 
-        fun bind(channel: Channel) {
-            binding.tvItemChannelNumber.text = channel.channelNumber.toString()
-            binding.tvItemChannelName.text = channel.name
-
+        fun bindProgram(channel: Channel) {
             val prog = programMap[channel.channelNumber]
             if (!prog.isNullOrEmpty()) {
                 binding.tvItemChannelProgram.text = prog
@@ -79,6 +90,13 @@ class QuickChannelAdapter(
             } else {
                 binding.tvItemChannelProgram.visibility = View.GONE
             }
+        }
+
+        fun bind(channel: Channel) {
+            binding.tvItemChannelNumber.text = channel.channelNumber.toString()
+            binding.tvItemChannelName.text = channel.name
+
+            bindProgram(channel)
 
             // Load channel logo
             if (channel.logoUrl.isNotEmpty()) {

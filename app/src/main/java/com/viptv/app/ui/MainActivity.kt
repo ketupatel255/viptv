@@ -1,5 +1,7 @@
 package com.viptv.app.ui
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -7,6 +9,10 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -14,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.viptv.app.R
 import com.viptv.app.VIPTVApplication
@@ -28,6 +35,7 @@ import com.viptv.app.ui.adapter.ProviderAdapter
 import com.viptv.app.ui.adapter.QuickChannelAdapter
 import com.viptv.app.update.OTAUpdateManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -64,6 +72,7 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val numpadBuffer = StringBuilder()
+    private var guideEpgJob: Job? = null
 
     private var currentCategory = "All"
     private var isSplashShowing = true
@@ -138,6 +147,7 @@ class MainActivity : AppCompatActivity() {
         isSplashShowing = true
         binding.flSplashOverlay.visibility = View.VISIBLE
         binding.flSplashOverlay.alpha = 1f
+        syncFocusIsolation()
         binding.flSplashOverlay.requestFocus()
 
         binding.ivSplashLogo.apply {
@@ -163,6 +173,7 @@ class MainActivity : AppCompatActivity() {
     private fun finishSplashSequence() {
         if (!isSplashShowing) return
         isSplashShowing = false
+        syncFocusIsolation()
 
         if (allChannelsList.isNotEmpty()) {
             binding.flNoSignalOverlay.visibility = View.GONE
@@ -183,8 +194,65 @@ class MainActivity : AppCompatActivity() {
             .setDuration(320L)
             .withEndAction {
                 binding.flSplashOverlay.visibility = View.GONE
+                syncFocusIsolation()
             }
             .start()
+    }
+
+    /**
+     * Prevents Android D-pad FocusFinder from escaping out of the active top modal/drawer
+     * into background overlays (Settings, Providers, Guide, No-Signal button, etc.).
+     */
+    private fun syncFocusIsolation() {
+        val activeTopOverlay: View? = when {
+            isSplashShowing -> binding.flSplashOverlay
+            isAboutOverlayShown -> binding.flAboutOverlay
+            isAddEditOverlayShown -> binding.flAddEditProviderOverlay
+            isProvidersOverlayShown -> binding.flProvidersOverlay
+            isUpdateDialogShown -> binding.flUpdateDialogOverlay
+            isExitDialogShown -> binding.flExitDialogOverlay
+            isSettingsDialogShown -> binding.flSettingsOverlay
+            isDrawerOpen -> binding.llQuickGuideDrawer
+            else -> null
+        }
+
+        val layers = listOf<ViewGroup>(
+            binding.flNoSignalOverlay,
+            binding.llQuickGuideDrawer,
+            binding.flSettingsOverlay,
+            binding.flProvidersOverlay,
+            binding.flAddEditProviderOverlay,
+            binding.flExitDialogOverlay,
+            binding.flUpdateDialogOverlay,
+            binding.flAboutOverlay,
+            binding.flSplashOverlay
+        )
+
+        for (layer in layers) {
+            layer.descendantFocusability = if (activeTopOverlay == null || layer == activeTopOverlay) {
+                ViewGroup.FOCUS_AFTER_DESCENDANTS
+            } else {
+                ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            }
+        }
+    }
+
+    private fun showSoftKeyboard(target: View) {
+        target.post {
+            try {
+                target.requestFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun hideSoftKeyboard() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            val token = currentFocus?.windowToken ?: binding.root.windowToken
+            imm?.hideSoftInputFromWindow(token, 0)
+        } catch (_: Exception) {}
     }
 
     private fun initViews() {
@@ -204,12 +272,14 @@ class MainActivity : AppCompatActivity() {
         binding.rvQuickChannels.apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = quickChannelAdapter
+            itemAnimator = null
             setHasFixedSize(true)
         }
 
         // Left Column: Vertical Category RecyclerView
         binding.rvCategoryTabs.apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
+            itemAnimator = null
             setHasFixedSize(true)
         }
 
@@ -365,6 +435,7 @@ class MainActivity : AppCompatActivity() {
         if (isDrawerOpen) closeQuickGuide()
 
         isExitDialogShown = true
+        syncFocusIsolation()
         binding.flExitDialogOverlay.apply {
             alpha = 0f
             visibility = View.VISIBLE
@@ -378,6 +449,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideExitDialog() {
         if (!isExitDialogShown) return
         isExitDialogShown = false
+        syncFocusIsolation()
         binding.flExitDialogOverlay.animate()
             .alpha(0f)
             .setDuration(140)
@@ -508,6 +580,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAboutDialog() {
         isAboutOverlayShown = true
+        syncFocusIsolation()
         val (vName, _) = updateManager.getCurrentAppVersion()
         binding.tvAboutVersion.text = "v$vName (Official Release)"
         binding.flAboutOverlay.apply {
@@ -523,6 +596,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideAboutDialog() {
         if (!isAboutOverlayShown) return
         isAboutOverlayShown = false
+        syncFocusIsolation()
         binding.flAboutOverlay.animate()
             .alpha(0f)
             .setDuration(140)
@@ -540,6 +614,7 @@ class MainActivity : AppCompatActivity() {
         if (isAboutOverlayShown) hideAboutDialog()
 
         isSettingsDialogShown = true
+        syncFocusIsolation()
         updateSettingsUI()
         binding.flSettingsOverlay.apply {
             alpha = 0f
@@ -554,6 +629,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideSettingsDialog() {
         if (!isSettingsDialogShown) return
         isSettingsDialogShown = false
+        syncFocusIsolation()
         binding.flSettingsOverlay.animate()
             .alpha(0f)
             .setDuration(140)
@@ -591,6 +667,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.rvProviders.layoutManager = LinearLayoutManager(this)
         binding.rvProviders.adapter = providerAdapter
+        binding.rvProviders.itemAnimator = null
 
         binding.btnAddProvider.setOnClickListener {
             showAddEditProviderDialog(null)
@@ -599,6 +676,65 @@ class MainActivity : AppCompatActivity() {
         binding.btnCloseProviders.setOnClickListener {
             hideProvidersDialog()
             showSettingsDialog()
+        }
+
+        // Clipboard Paste helper for Android TV remotes
+        binding.btnPasteM3uUrl.setOnClickListener {
+            pasteFromClipboardInto(binding.etProviderM3uInput, "M3U URL")
+        }
+        binding.btnPasteEpgUrl.setOnClickListener {
+            pasteFromClipboardInto(binding.etProviderEpgInput, "EPG URL")
+        }
+
+        // Clickable field wrapper rows: D-pad [▲/▼] moves cleanly between fields WITHOUT opening TV keyboard.
+        // Pressing [OK] or tapping a field enables EditText editing and opens the TV keyboard!
+        binding.rowProviderName.setOnClickListener {
+            activateFieldEditing(binding.etProviderNameInput, binding.rowProviderName)
+        }
+        binding.rowProviderM3u.setOnClickListener {
+            activateFieldEditing(binding.etProviderM3uInput, binding.rowProviderM3u)
+        }
+        binding.rowProviderEpg.setOnClickListener {
+            activateFieldEditing(binding.etProviderEpgInput, binding.rowProviderEpg)
+        }
+
+        // Also highlight parent row border when child EditText is being edited
+        val fieldPairs = listOf(
+            binding.etProviderNameInput to binding.rowProviderName,
+            binding.etProviderM3uInput to binding.rowProviderM3u,
+            binding.etProviderEpgInput to binding.rowProviderEpg
+        )
+        for ((et, row) in fieldPairs) {
+            et.showSoftInputOnFocus = true
+            et.setOnFocusChangeListener { _, hasFocus ->
+                row.isActivated = hasFocus
+                if (!hasFocus) {
+                    et.isFocusable = false
+                    et.isFocusableInTouchMode = false
+                }
+            }
+        }
+
+        binding.etProviderNameInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
+                deactivateAllProviderInputs()
+                binding.rowProviderM3u.requestFocus()
+                true
+            } else false
+        }
+        binding.etProviderM3uInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
+                deactivateAllProviderInputs()
+                binding.rowProviderEpg.requestFocus()
+                true
+            } else false
+        }
+        binding.etProviderEpgInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_NEXT) {
+                deactivateAllProviderInputs()
+                binding.btnSaveAddEditProvider.requestFocus()
+                true
+            } else false
         }
 
         // Add / Edit Dialog Actions
@@ -611,6 +747,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun activateFieldEditing(editText: EditText, wrapperRow: View) {
+        deactivateAllProviderInputs()
+        editText.isFocusable = true
+        editText.isFocusableInTouchMode = true
+        wrapperRow.isActivated = true
+        editText.requestFocus()
+        editText.setSelection(editText.text?.length ?: 0)
+        showSoftKeyboard(editText)
+    }
+
+    private fun deactivateAllProviderInputs() {
+        hideSoftKeyboard()
+        val pairs = listOf(
+            binding.etProviderNameInput to binding.rowProviderName,
+            binding.etProviderM3uInput to binding.rowProviderM3u,
+            binding.etProviderEpgInput to binding.rowProviderEpg
+        )
+        for ((et, row) in pairs) {
+            et.isFocusable = false
+            et.isFocusableInTouchMode = false
+            row.isActivated = false
+        }
+    }
+
+    private fun pasteFromClipboardInto(target: EditText, label: String) {
+        try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clipText = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+            if (!clipText.isNullOrEmpty()) {
+                target.setText(clipText)
+                target.setSelection(clipText.length)
+                target.requestFocus()
+                Toast.makeText(this, "Pasted $label", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not read clipboard", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showProvidersDialog() {
         if (isDrawerOpen) closeQuickGuide()
         if (isExitDialogShown) hideExitDialog()
@@ -618,6 +795,7 @@ class MainActivity : AppCompatActivity() {
         if (isUpdateDialogShown) hideUpdateDialog()
 
         isProvidersOverlayShown = true
+        syncFocusIsolation()
         binding.flProvidersOverlay.apply {
             alpha = 0f
             visibility = View.VISIBLE
@@ -631,6 +809,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideProvidersDialog() {
         if (!isProvidersOverlayShown) return
         isProvidersOverlayShown = false
+        syncFocusIsolation()
         binding.flProvidersOverlay.animate()
             .alpha(0f)
             .setDuration(140)
@@ -647,6 +826,8 @@ class MainActivity : AppCompatActivity() {
         }
         editingProvider = provider
         isAddEditOverlayShown = true
+        syncFocusIsolation()
+        deactivateAllProviderInputs()
 
         if (provider != null) {
             binding.tvAddEditProviderTitle.text = "Edit Provider"
@@ -665,19 +846,24 @@ class MainActivity : AppCompatActivity() {
             visibility = View.VISIBLE
             animate().alpha(1f).setDuration(160).start()
         }
-        binding.etProviderNameInput.postDelayed({
-            binding.etProviderNameInput.requestFocus()
-        }, 100)
+        binding.rowProviderName.postDelayed({
+            binding.rowProviderName.requestFocus()
+        }, 120)
     }
 
     private fun hideAddEditProviderDialog() {
         if (!isAddEditOverlayShown) return
+        deactivateAllProviderInputs()
         isAddEditOverlayShown = false
+        syncFocusIsolation()
         binding.flAddEditProviderOverlay.animate()
             .alpha(0f)
             .setDuration(140)
             .withEndAction {
                 binding.flAddEditProviderOverlay.visibility = View.GONE
+                if (isProvidersOverlayShown) {
+                    binding.btnAddProvider.requestFocus()
+                }
             }
             .start()
     }
@@ -751,6 +937,7 @@ class MainActivity : AppCompatActivity() {
 
         activeUpdateInfo = update
         isUpdateDialogShown = true
+        syncFocusIsolation()
 
         binding.tvUpdateVersionBadge.text = "v${update.currentVersionName} ➔ v${update.versionName} Available"
         binding.tvUpdateChangelog.text = update.releaseNotes
@@ -774,6 +961,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideUpdateDialog() {
         if (!isUpdateDialogShown) return
         isUpdateDialogShown = false
+        syncFocusIsolation()
         binding.flUpdateDialogOverlay.animate()
             .alpha(0f)
             .setDuration(140)
@@ -952,8 +1140,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateGuideEpg(channels: List<Channel>) {
+        guideEpgJob?.cancel()
         if (channels.isEmpty()) return
-        lifecycleScope.launch(Dispatchers.IO) {
+        guideEpgJob = lifecycleScope.launch(Dispatchers.IO) {
+            delay(120L)
             val now = System.currentTimeMillis()
             val progMap = mutableMapOf<Int, String>()
             for (ch in channels) {
@@ -1147,8 +1337,11 @@ class MainActivity : AppCompatActivity() {
     private fun openQuickGuide() {
         if (isSettingsDialogShown) hideSettingsDialog()
         if (isExitDialogShown) hideExitDialog()
+        handler.removeCallbacks(hideBannerRunnable)
+        binding.llBottomBanner.visibility = View.GONE
 
         isDrawerOpen = true
+        syncFocusIsolation()
         binding.llQuickGuideDrawer.apply {
             visibility = View.VISIBLE
             translationX = -width.toFloat()
@@ -1179,6 +1372,7 @@ class MainActivity : AppCompatActivity() {
     private fun closeQuickGuide() {
         if (!isDrawerOpen) return
         isDrawerOpen = false
+        syncFocusIsolation()
         binding.llQuickGuideDrawer.animate()
             .translationX(-binding.llQuickGuideDrawer.width.toFloat())
             .setDuration(180)
@@ -1204,10 +1398,107 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // 1. Strict Modal Isolation Priority (keeps D-Pad strictly inside active dialog!)
+            if (isAddEditOverlayShown) {
+                val focused = currentFocus
+                if (focused == null || !isViewInHierarchy(focused, binding.flAddEditProviderOverlay)) {
+                    if (keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER ||
+                        keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                        binding.rowProviderName.requestFocus()
+                        return true
+                    }
+                }
+                if (focused is EditText) {
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            showSoftKeyboard(focused)
+                            return true
+                        }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val target = when (focused.id) {
+                                R.id.etProviderNameInput -> binding.rowProviderM3u
+                                R.id.etProviderM3uInput -> binding.rowProviderEpg
+                                R.id.etProviderEpgInput -> binding.btnSaveAddEditProvider
+                                else -> null
+                            }
+                            deactivateAllProviderInputs()
+                            target?.requestFocus()
+                            return true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            val target = when (focused.id) {
+                                R.id.etProviderM3uInput -> binding.rowProviderName
+                                R.id.etProviderEpgInput -> binding.rowProviderM3u
+                                R.id.etProviderNameInput -> binding.rowProviderName
+                                else -> null
+                            }
+                            deactivateAllProviderInputs()
+                            target?.requestFocus()
+                            return true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            val end = focused.text?.length ?: 0
+                            if (focused.selectionEnd >= end) {
+                                val target = when (focused.id) {
+                                    R.id.etProviderM3uInput -> binding.btnPasteM3uUrl
+                                    R.id.etProviderEpgInput -> binding.btnPasteEpgUrl
+                                    else -> null
+                                }
+                                if (target != null) {
+                                    deactivateAllProviderInputs()
+                                    target.requestFocus()
+                                    return true
+                                }
+                            }
+                        }
+                    }
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
+            if (isAboutOverlayShown) {
+                if (currentFocus == null || !isViewInHierarchy(currentFocus!!, binding.flAboutOverlay)) {
+                    binding.btnAboutClose.requestFocus()
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
+            if (isProvidersOverlayShown) {
+                val focused = currentFocus
+                if (focused == null || !isViewInHierarchy(focused, binding.flProvidersOverlay)) {
+                    binding.btnAddProvider.requestFocus()
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
+            if (isExitDialogShown) {
+                val focused = currentFocus
+                if (focused == null || !isViewInHierarchy(focused, binding.flExitDialogOverlay)) {
+                    binding.btnExitNo.requestFocus()
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
+            if (isUpdateDialogShown) {
+                return super.dispatchKeyEvent(event)
+            }
+
+            if (isSettingsDialogShown) {
+                if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
+                    hideSettingsDialog()
+                    return true
+                }
+                val focused = currentFocus
+                if (focused == null || !isViewInHierarchy(focused, binding.flSettingsOverlay)) {
+                    binding.btnSettingAspectRatio.requestFocus()
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
             // 0. If no channels are available and no dialog is open, pressing OK / Enter opens Settings
             if (allChannelsList.isEmpty()) {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                    if (!isSettingsDialogShown && !isProvidersOverlayShown && !isAddEditOverlayShown && !isDrawerOpen) {
+                    if (!isDrawerOpen) {
                         showSettingsDialog()
                         return true
                     }
@@ -1216,22 +1507,16 @@ class MainActivity : AppCompatActivity() {
 
             // 0a. Settings Key (Remote MENU key)
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
-                if (isSettingsDialogShown) {
-                    hideSettingsDialog()
-                } else {
-                    showSettingsDialog()
-                }
+                showSettingsDialog()
                 return true
             }
 
             // 0b. Tata Sky 4-Color Remote Buttons (Red, Green, Yellow, Blue)
             if (keyCode == KeyEvent.KEYCODE_PROG_RED) {
-                // Red: Record / Exit
                 showExitDialog()
                 return true
             }
             if (keyCode == KeyEvent.KEYCODE_PROG_GREEN) {
-                // Green: Aspect Ratio / Other Genres
                 val currentMode = repository.getAspectRatioMode()
                 val nextMode = (currentMode + 1) % 5
                 repository.setAspectRatioMode(nextMode)
@@ -1241,7 +1526,6 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
             if (keyCode == KeyEvent.KEYCODE_PROG_YELLOW) {
-                // Yellow: Alerts / Favorites toggle
                 currentChannel?.let { ch ->
                     lifecycleScope.launch {
                         repository.toggleFavorite(ch)
@@ -1251,45 +1535,8 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
             if (keyCode == KeyEvent.KEYCODE_PROG_BLUE) {
-                // Blue: Language / Channel Guide toggle
                 if (isDrawerOpen) closeQuickGuide() else openQuickGuide()
                 return true
-            }
-
-            // 0c. Back Key handling for all dialogs and overlays
-            if (keyCode == KeyEvent.KEYCODE_BACK) {
-                handleBackAction()
-                return true
-            }
-
-            // 1. If Exit Dialog is open:
-            if (isExitDialogShown) {
-                return super.dispatchKeyEvent(event)
-            }
-
-            // 1a. If About Dialog is open:
-            if (isAboutOverlayShown) {
-                return super.dispatchKeyEvent(event)
-            }
-
-            // 1b. If Add/Edit Provider Dialog is open:
-            if (isAddEditOverlayShown) {
-                return super.dispatchKeyEvent(event)
-            }
-
-            // 1c. If Providers Dialog is open:
-            if (isProvidersOverlayShown) {
-                return super.dispatchKeyEvent(event)
-            }
-
-            // 2. If Settings Dialog is open:
-            if (isSettingsDialogShown) {
-                return super.dispatchKeyEvent(event)
-            }
-
-            // 2b. If Update Dialog is open:
-            if (isUpdateDialogShown) {
-                return super.dispatchKeyEvent(event)
             }
 
             // 3. Direct Number Key Tuning (0-9)
@@ -1327,10 +1574,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                         if (binding.llBottomBanner.visibility != View.VISIBLE) {
-                            // 1st press OK: Show Channel Info Bar (Digital STB style)
                             currentChannel?.let { showBottomBanner(it) }
                         } else {
-                            // 2nd press OK: Open Channel Guide & Category menu
                             handler.removeCallbacks(hideBannerRunnable)
                             hideBannerRunnable.run()
                             openQuickGuide()
@@ -1351,10 +1596,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                // Drawer is Open: 2-Column D-Pad Navigation
+                // Drawer is Open: Smooth & Contained 2-Column D-Pad Navigation
+                val focusedView = currentFocus
+                val inCategories = focusedView != null && isViewInHierarchy(focusedView, binding.rvCategoryTabs)
+                val inChannels = focusedView != null && isViewInHierarchy(focusedView, binding.rvQuickChannels)
+
+                if (!inCategories && !inChannels) {
+                    val idx = categoryTabAdapter?.getSelectedIndex() ?: 0
+                    binding.rvCategoryTabs.findViewHolderForAdapterPosition(idx)?.itemView?.requestFocus()
+                        ?: binding.rvCategoryTabs.requestFocus()
+                    return true
+                }
+
                 if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    val focusedView = currentFocus
-                    if (focusedView != null && isViewInHierarchy(focusedView, binding.rvCategoryTabs)) {
+                    if (inCategories) {
                         if (filteredChannelsList.isNotEmpty()) {
                             val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
                             binding.rvQuickChannels.scrollToPosition(targetIdx)
@@ -1364,12 +1619,14 @@ class MainActivity : AppCompatActivity() {
                                     ?: binding.rvQuickChannels.findViewHolderForAdapterPosition(0)
                                 vh?.itemView?.requestFocus() ?: binding.rvQuickChannels.requestFocus()
                             }
-                            return true
                         }
+                        return true
+                    }
+                    if (inChannels) {
+                        return true // Trap focus inside Guide drawer
                     }
                 } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    val focusedView = currentFocus
-                    if (focusedView != null && isViewInHierarchy(focusedView, binding.rvQuickChannels)) {
+                    if (inChannels) {
                         val activeIdx = categoryTabAdapter?.getSelectedIndex() ?: 0
                         binding.rvCategoryTabs.scrollToPosition(activeIdx)
                         binding.rvCategoryTabs.post {
@@ -1378,6 +1635,43 @@ class MainActivity : AppCompatActivity() {
                             vh?.itemView?.requestFocus() ?: binding.rvCategoryTabs.requestFocus()
                         }
                         return true
+                    }
+                    if (inCategories) {
+                        return true // Trap focus inside Guide drawer
+                    }
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val activeRv = if (inCategories) binding.rvCategoryTabs else binding.rvQuickChannels
+                    val lm = activeRv.layoutManager as? LinearLayoutManager
+                    val itemCount = activeRv.adapter?.itemCount ?: 0
+                    val child = focusedView?.let { activeRv.findContainingItemView(it) }
+                    val pos = child?.let { activeRv.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
+                    if (pos != RecyclerView.NO_POSITION && itemCount > 0) {
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_UP && pos == 0) {
+                            return true // Stay cleanly on top item
+                        }
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && pos >= itemCount - 1) {
+                            return true // Stay cleanly on bottom item
+                        }
+                        val nextPos = if (keyCode == KeyEvent.KEYCODE_DPAD_UP) pos - 1 else pos + 1
+                        val nextVh = activeRv.findViewHolderForAdapterPosition(nextPos)
+                        if (nextVh != null) {
+                            nextVh.itemView.requestFocus()
+                            // Keep next/prev item comfortably in view when near viewport edges
+                            if (lm != null) {
+                                val firstVis = lm.findFirstCompletelyVisibleItemPosition()
+                                val lastVis = lm.findLastCompletelyVisibleItemPosition()
+                                if (nextPos <= firstVis || nextPos >= lastVis) {
+                                    activeRv.smoothScrollToPosition(nextPos)
+                                }
+                            }
+                            return true
+                        } else {
+                            activeRv.scrollToPosition(nextPos)
+                            activeRv.post {
+                                activeRv.findViewHolderForAdapterPosition(nextPos)?.itemView?.requestFocus()
+                            }
+                            return true
+                        }
                     }
                 }
             }
