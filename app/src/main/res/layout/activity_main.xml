@@ -181,8 +181,10 @@
                 android:textStyle="bold" />
 
             <ImageView
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:adjustViewBounds="true"
+                android:maxWidth="80dp"
                 android:layout_marginTop="2dp"
                 android:src="@drawable/logo_viptv" />
 
@@ -718,8 +720,10 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="44dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="44dp"
+                    android:adjustViewBounds="true"
+                    android:maxWidth="90dp"
                     android:src="@drawable/logo_viptv" />
 
                 <LinearLayout
@@ -1271,8 +1275,10 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="36dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="36dp"
+                    android:adjustViewBounds="true"
+                    android:maxWidth="76dp"
                     android:src="@drawable/logo_viptv" />
 
                 <LinearLayout
@@ -1520,8 +1526,10 @@
             android:orientation="vertical">
 
             <ImageView
-                android:layout_width="56dp"
+                android:layout_width="wrap_content"
                 android:layout_height="56dp"
+                android:adjustViewBounds="true"
+                android:maxWidth="110dp"
                 android:src="@drawable/logo_viptv" />
 
             <TextView
@@ -1609,8 +1617,10 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="38dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="38dp"
+                    android:adjustViewBounds="true"
+                    android:maxWidth="80dp"
                     android:src="@drawable/logo_viptv" />
 
                 <LinearLayout
@@ -1773,8 +1783,10 @@
 
             <!-- Logo & Title -->
             <ImageView
-                android:layout_width="68dp"
+                android:layout_width="wrap_content"
                 android:layout_height="68dp"
+                android:adjustViewBounds="true"
+                android:maxWidth="140dp"
                 android:src="@drawable/logo_viptv" />
 
             <TextView
