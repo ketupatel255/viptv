@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "VIPTV_MainActivity"
+        private const val SPLASH_DURATION_MS = 3000L
         private const val BANNER_AUTO_HIDE_MS = 5000L
         private const val NUMPAD_DIAL_TIMEOUT_MS = 1200L
         const val CATEGORY_SETTINGS = "⚙️ Settings"
@@ -64,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private val numpadBuffer = StringBuilder()
 
     private var currentCategory = "All"
+    private var isSplashShowing = true
     private var isDrawerOpen = false
     private var isExitDialogShown = false
     private var isSettingsDialogShown = false
@@ -92,6 +94,7 @@ class MainActivity : AppCompatActivity() {
         initUpdateDialog()
         setupBackPressHandler()
         observeData()
+        startSplashSequence()
 
         // Initialize repository data (loads persistent cached M3U / assets & syncs remote)
         lifecycleScope.launch {
@@ -111,10 +114,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Automatic OTA Update Check on Startup (checks GitHub repository)
+        // Automatic OTA Update Check on Startup (checks GitHub repository after splash)
         lifecycleScope.launch {
             try {
-                delay(2500L)
+                delay(4000L)
                 val update = updateManager.checkForUpdate()
                 if (update != null && !isFinishing && !isDestroyed) {
                     showUpdateDialog(update)
@@ -123,6 +126,59 @@ class MainActivity : AppCompatActivity() {
                 Log.e(TAG, "OTA startup check error: ${e.message}")
             }
         }
+    }
+
+    private fun startSplashSequence() {
+        isSplashShowing = true
+        binding.flSplashOverlay.visibility = View.VISIBLE
+        binding.flSplashOverlay.alpha = 1f
+        binding.flSplashOverlay.requestFocus()
+
+        binding.ivSplashLogo.apply {
+            alpha = 0f
+            scaleX = 0.95f
+            scaleY = 0.95f
+            animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(420L)
+                .start()
+        }
+
+        lifecycleScope.launch {
+            delay(SPLASH_DURATION_MS)
+            if (!isFinishing && !isDestroyed) {
+                finishSplashSequence()
+            }
+        }
+    }
+
+    private fun finishSplashSequence() {
+        if (!isSplashShowing) return
+        isSplashShowing = false
+
+        if (allChannelsList.isNotEmpty()) {
+            binding.flNoSignalOverlay.visibility = View.GONE
+            binding.btnErrorOpenSettings.visibility = View.GONE
+            if (currentChannel == null) {
+                val lastNum = repository.getLastChannelNumber()
+                val target = allChannelsList.find { it.channelNumber == lastNum } ?: allChannelsList.first()
+                currentCategory = target.group.ifEmpty { "All" }
+                tuneToChannel(target)
+            }
+            filterChannelsByCategory(currentCategory)
+        } else {
+            showNoChannelsOverlay()
+        }
+
+        binding.flSplashOverlay.animate()
+            .alpha(0f)
+            .setDuration(320L)
+            .withEndAction {
+                binding.flSplashOverlay.visibility = View.GONE
+            }
+            .start()
     }
 
     private fun initViews() {
@@ -237,6 +293,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleBackAction() {
+        if (isSplashShowing) return
         if (isAboutOverlayShown) {
             hideAboutDialog()
             return
@@ -758,33 +815,30 @@ class MainActivity : AppCompatActivity() {
                             binding.btnErrorOpenSettings.visibility = View.GONE
                             buildCategories(channels)
 
-                            // If not currently playing, tune to last watched channel
-                            if (currentChannel == null) {
-                                val lastNum = repository.getLastChannelNumber()
-                                val target = channels.find { it.channelNumber == lastNum } ?: channels.first()
-                                currentCategory = target.group.ifEmpty { "All" }
-                                tuneToChannel(target)
-                            } else {
-                                // If current channel is no longer active (its provider was disabled), switch to first available channel
-                                if (!channels.any { it.id == currentChannel?.id }) {
-                                    tuneToChannel(channels.first())
+                            if (!isSplashShowing) {
+                                // If not currently playing, tune to last watched channel
+                                if (currentChannel == null) {
+                                    val lastNum = repository.getLastChannelNumber()
+                                    val target = channels.find { it.channelNumber == lastNum } ?: channels.first()
+                                    currentCategory = target.group.ifEmpty { "All" }
+                                    tuneToChannel(target)
+                                } else {
+                                    // If current channel is no longer active (its provider was disabled), switch to first available channel
+                                    if (!channels.any { it.id == currentChannel?.id }) {
+                                        tuneToChannel(channels.first())
+                                    }
                                 }
+                                filterChannelsByCategory(currentCategory)
                             }
-                            filterChannelsByCategory(currentCategory)
                         } else {
                             // All providers disabled or no channels loaded
                             currentChannel = null
                             playerManager.stop()
                             buildCategories(emptyList()) // Keep Categories & Settings accessible!
-                            binding.flNoSignalOverlay.visibility = View.VISIBLE
-                            binding.tvErrorChannelNumber.text = "VIP"
-                            binding.tvErrorChannelName.text = "No Channels"
-                            binding.tvErrorWarningTitle.text = "⚠️ NO CHANNELS AVAILABLE OR ALL DISABLED"
-                            binding.tvErrorDescription.text = "All playlist providers are disabled or no channels loaded.\nPress [OK] or click below to open Settings and manage providers."
-                            binding.tvErrorRetryStatus.text = "Press OK to open Settings & Playlists"
-                            binding.btnErrorOpenSettings.visibility = View.VISIBLE
-                            binding.btnErrorOpenSettings.requestFocus()
                             quickChannelAdapter.submitList(emptyList())
+                            if (!isSplashShowing) {
+                                showNoChannelsOverlay()
+                            }
                         }
                     }
                 }
@@ -799,6 +853,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun showNoChannelsOverlay() {
+        binding.flNoSignalOverlay.visibility = View.VISIBLE
+        binding.tvErrorChannelNumber.text = "VIP"
+        binding.tvErrorChannelName.text = "No Channels"
+        binding.tvErrorWarningTitle.text = "⚠️ NO CHANNELS AVAILABLE OR ALL DISABLED"
+        binding.tvErrorDescription.text = "All playlist providers are disabled or no channels loaded.\nPress [OK] or click below to open Settings and manage providers."
+        binding.tvErrorRetryStatus.text = "Press OK to open Settings & Playlists"
+        binding.btnErrorOpenSettings.visibility = View.VISIBLE
+        binding.btnErrorOpenSettings.requestFocus()
     }
 
     private fun buildCategories(channels: List<Channel>) {
@@ -1110,6 +1175,9 @@ class MainActivity : AppCompatActivity() {
 
     // TV Remote Key Event Interceptor
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isSplashShowing) {
+            return true
+        }
         val keyCode = event.keyCode
 
         // Intercept BACK key on both DOWN and UP so Android doesn't finish activity
