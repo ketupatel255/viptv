@@ -68,7 +68,7 @@ class TVPlayerManager(private val context: Context) {
 
     companion object {
         private const val TAG = "TVPlayerManager"
-        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+        private const val DEFAULT_USER_AGENT = "OTT Navigator/1.7.1.4 (Linux; Android 11; TV) ExoPlayerLib/2.18.1"
     }
 
     private var exoPlayer: ExoPlayer? = null
@@ -78,8 +78,14 @@ class TVPlayerManager(private val context: Context) {
     private var resolveJob: Job? = null
     private var retryCount = 0
     private val maxRetries = 3
+    private var hasRefreshedTokenForTune = false
+    private var tokenRefreshHandler: (suspend (Channel) -> Channel?)? = null
     private var currentQualityMode: Int = 0
     private var currentBufferMode: Int = 0
+
+    fun setTokenRefreshHandler(handler: suspend (Channel) -> Channel?) {
+        tokenRefreshHandler = handler
+    }
 
     // Active auth tokens for Jio, Hotstar, and custom IPTV streams
     @Volatile
@@ -105,7 +111,10 @@ class TVPlayerManager(private val context: Context) {
     private val cookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             val list = cookieStore.getOrPut(url.host) { CopyOnWriteArrayList() }
-            list.addAll(cookies)
+            for (c in cookies) {
+                list.removeAll { it.name == c.name }
+                list.add(c)
+            }
             cookies.firstOrNull { it.name == "__hdnea__" }?.let {
                 activeHdneaToken = it.value
                 Log.d(TAG, "Saved __hdnea__ cookie from ${url.host}")
@@ -413,7 +422,16 @@ class TVPlayerManager(private val context: Context) {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Player error on channel: ${currentChannel?.name}", error)
-            handlePlaybackError(error.localizedMessage ?: "Stream connection error")
+            var httpCode = 0
+            var cause: Throwable? = error.cause
+            while (cause != null) {
+                if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                    httpCode = cause.responseCode
+                    break
+                }
+                cause = cause.cause
+            }
+            handlePlaybackError(error.localizedMessage ?: "Stream connection error", httpCode)
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -482,7 +500,11 @@ class TVPlayerManager(private val context: Context) {
                     if (lowerKey == "cookie" || lowerKey == "http-cookie" || lowerKey == "%7c" || lowerKey == "|") {
                         cookie = if (cookie.isNullOrEmpty()) value else "$cookie; $value"
                     } else if (lowerKey == "user-agent" || lowerKey == "http-user-agent") {
-                        headers["User-Agent"] = value
+                        var cleanUa = value
+                        if (cleanUa.startsWith("user-agent ", ignoreCase = true) || cleanUa.startsWith("user-agent:", ignoreCase = true)) {
+                            cleanUa = cleanUa.substring(11).trim()
+                        }
+                        headers["User-Agent"] = cleanUa
                     } else if (lowerKey == "referer" || lowerKey == "http-referrer") {
                         headers["Referer"] = value
                     } else if (lowerKey == "origin" || lowerKey == "http-origin") {
@@ -516,6 +538,8 @@ class TVPlayerManager(private val context: Context) {
         currentChannel = channel
         if (!isRetry) {
             retryCount = 0
+            hasRefreshedTokenForTune = false
+            cookieStore.clear()
             retryJob?.cancel()
             _playbackState.value = PlaybackState.Buffering
             _videoInfo.value = VideoInfo()
@@ -552,71 +576,53 @@ class TVPlayerManager(private val context: Context) {
         }
 
         val isRedirectSource = streamInfo.cleanUrl.contains("alex4528.site")
-        val hasDrmLicense = !channel.drmLicenseUrl.isNullOrEmpty()
 
-        if (isRedirectSource || hasDrmLicense) {
+        if (isRedirectSource) {
             resolveJob = scope.launch(Dispatchers.IO) {
                 var targetStreamUrl = streamInfo.cleanUrl
-                var inlineDrmKeyJson: String? = null
-                val userAgent = channel.userAgent ?: streamInfo.headers["User-Agent"] ?: DEFAULT_USER_AGENT
+                val userAgent = resolveUserAgent(channel.userAgent, streamInfo.headers["User-Agent"])
 
-                // 1. Resolve redirect if needed
-                if (isRedirectSource) {
-                    try {
-                        val reqBuilder = Request.Builder()
-                            .url(targetStreamUrl)
-                            .head()
-                            .header("User-Agent", userAgent)
-                        if (!streamInfo.cookie.isNullOrEmpty()) {
-                            reqBuilder.header("Cookie", streamInfo.cookie)
-                        }
-                        directClient.newCall(reqBuilder.build()).execute().use { resp ->
-                            val loc = resp.header("Location")
-                            if (!loc.isNullOrEmpty()) {
-                                targetStreamUrl = loc
-                                val token = Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value
-                                if (!token.isNullOrEmpty()) {
-                                    activeHdneaToken = token
-                                    Log.d(TAG, "Resolved upfront stream URL to $loc and captured hdnea token")
-                                }
+                // Resolve redirect upfront when needed
+                try {
+                    val reqBuilder = Request.Builder()
+                        .url(targetStreamUrl)
+                        .head()
+                        .header("User-Agent", userAgent)
+                    if (!streamInfo.cookie.isNullOrEmpty()) {
+                        reqBuilder.header("Cookie", streamInfo.cookie)
+                    }
+                    directClient.newCall(reqBuilder.build()).execute().use { resp ->
+                        val loc = resp.header("Location")
+                        if (!loc.isNullOrEmpty()) {
+                            targetStreamUrl = loc
+                            val token = Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value
+                            if (!token.isNullOrEmpty()) {
+                                activeHdneaToken = token
+                                Log.d(TAG, "Resolved upfront stream URL to $loc and captured hdnea token")
                             }
                         }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "HEAD resolve failed, will use direct URL: ${e.message}")
                     }
-                }
-
-                // 2. Pre-fetch ClearKey license if license URL is provided
-                val licenseUrl = channel.drmLicenseUrl
-                if (!licenseUrl.isNullOrEmpty()) {
-                    try {
-                        val body = "{\"kids\":[]}".toRequestBody("application/json".toMediaType())
-                        val postReq = Request.Builder()
-                            .url(licenseUrl)
-                            .post(body)
-                            .header("User-Agent", userAgent)
-                            .header("Content-Type", "application/json")
-                            .build()
-                        sharedHttpClient.newCall(postReq).execute().use { resp ->
-                            if (resp.isSuccessful) {
-                                val json = resp.body?.string()
-                                if (!json.isNullOrEmpty() && json.contains("keys")) {
-                                    inlineDrmKeyJson = json
-                                    Log.d(TAG, "Pre-fetched ClearKey license successfully: $json")
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "ClearKey pre-fetch failed: ${e.message}")
-                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "HEAD resolve failed, will use direct URL: ${e.message}")
                 }
 
                 withContext(Dispatchers.Main) {
-                    executePlayback(channel, targetStreamUrl, inlineDrmKeyJson, streamInfo)
+                    executePlayback(channel, targetStreamUrl, null, streamInfo)
                 }
             }
         } else {
             executePlayback(channel, streamInfo.cleanUrl, null, streamInfo)
+        }
+    }
+
+    private fun resolveUserAgent(channelUa: String?, headerUa: String?): String {
+        val raw = channelUa?.takeIf { it.isNotBlank() }
+            ?: headerUa?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_USER_AGENT
+        return if (raw.startsWith("user-agent ", ignoreCase = true) || raw.startsWith("user-agent:", ignoreCase = true)) {
+            raw.substring(11).trim().ifEmpty { DEFAULT_USER_AGENT }
+        } else {
+            raw
         }
     }
 
@@ -660,7 +666,7 @@ class TVPlayerManager(private val context: Context) {
         val player = exoPlayer ?: return
 
         val streamUri = Uri.parse(resolvedStreamUrl)
-        val userAgent = channel.userAgent ?: streamInfo.headers["User-Agent"] ?: DEFAULT_USER_AGENT
+        val userAgent = resolveUserAgent(channel.userAgent, streamInfo.headers["User-Agent"])
 
         val defaultRequestProps = mutableMapOf<String, String>()
         defaultRequestProps["User-Agent"] = userAgent
@@ -742,11 +748,34 @@ class TVPlayerManager(private val context: Context) {
                     request: androidx.media3.exoplayer.drm.ExoMediaDrm.KeyRequest
                 ): ByteArray {
                     if (!effectiveKeyJson.isNullOrEmpty() && effectiveKeyJson.contains("keys")) {
-                        Log.d(TAG, "Supplying ClearKey license directly to MediaDrm")
+                        Log.d(TAG, "Supplying inline ClearKey license directly to MediaDrm")
                         return effectiveKeyJson.toByteArray(Charsets.UTF_8)
                     }
                     if (!channel.drmLicenseUrl.isNullOrEmpty()) {
-                        val defaultCb = androidx.media3.exoplayer.drm.HttpMediaDrmCallback(channel.drmLicenseUrl, dataSourceFactory)
+                        if (drmUuid == C.CLEARKEY_UUID) {
+                            val clearKeyBytes = fetchClearKeyLicense(
+                                rawLicenseUrl = channel.drmLicenseUrl,
+                                requestData = request.data,
+                                fallbackUa = userAgent,
+                                fallbackCookie = streamInfo.cookie,
+                                fallbackHeaders = streamInfo.headers
+                            )
+                            if (clearKeyBytes != null) {
+                                return clearKeyBytes
+                            }
+                            throw java.io.IOException("Failed to acquire ClearKey license from ${channel.drmLicenseUrl}")
+                        }
+                        val licInfo = parseStreamUrlAndHeaders(channel.drmLicenseUrl)
+                        val licProps = HashMap(defaultRequestProps).apply {
+                            putAll(licInfo.headers)
+                            if (!licInfo.cookie.isNullOrEmpty()) {
+                                put("Cookie", licInfo.cookie)
+                            }
+                        }
+                        val licDsFactory = OkHttpDataSource.Factory(sharedHttpClient)
+                            .setUserAgent(licProps["User-Agent"] ?: userAgent)
+                            .setDefaultRequestProperties(licProps)
+                        val defaultCb = androidx.media3.exoplayer.drm.HttpMediaDrmCallback(licInfo.cleanUrl, licDsFactory)
                         return defaultCb.executeKeyRequest(uuid, request)
                     }
                     return ByteArray(0)
@@ -781,7 +810,7 @@ class TVPlayerManager(private val context: Context) {
                     .setDrmSessionManagerProvider(drmSessionManagerProvider)
                     .createMediaSource(mediaItem)
             }
-            resolvedStreamUrl.contains(".mpd", ignoreCase = true) -> {
+            resolvedStreamUrl.contains(".mpd", ignoreCase = true) || isDrmProtected -> {
                 DashMediaSource.Factory(dataSourceFactory)
                     .setDrmSessionManagerProvider(drmSessionManagerProvider)
                     .createMediaSource(mediaItem)
@@ -802,7 +831,85 @@ class TVPlayerManager(private val context: Context) {
         player.play()
     }
 
-    private fun handlePlaybackError(message: String) {
+    private fun fetchClearKeyLicense(
+        rawLicenseUrl: String,
+        requestData: ByteArray?,
+        fallbackUa: String,
+        fallbackCookie: String?,
+        fallbackHeaders: Map<String, String>
+    ): ByteArray? {
+        val licInfo = parseStreamUrlAndHeaders(rawLicenseUrl)
+        val cleanUrl = licInfo.cleanUrl
+        val mergedHeaders = mutableMapOf<String, String>()
+        for ((k, v) in fallbackHeaders) mergedHeaders[k] = v
+        for ((k, v) in licInfo.headers) mergedHeaders[k] = v
+        val effectiveUa = licInfo.headers["User-Agent"] ?: fallbackUa
+        val effectiveCookie = licInfo.cookie ?: fallbackCookie
+
+        fun buildBaseRequest(): Request.Builder {
+            val rb = Request.Builder().url(cleanUrl).header("User-Agent", effectiveUa)
+            if (!effectiveCookie.isNullOrEmpty()) rb.header("Cookie", effectiveCookie)
+            for ((k, v) in mergedHeaders) {
+                if (!k.equals("User-Agent", ignoreCase = true) && !k.equals("Cookie", ignoreCase = true)) {
+                    rb.header(k, v)
+                }
+            }
+            return rb
+        }
+
+        fun extractKeysPayload(req: Request): ByteArray? {
+            return try {
+                sharedHttpClient.newCall(req).execute().use { resp ->
+                    val bodyStr = resp.body?.string()?.trim() ?: return null
+                    if (resp.isSuccessful && bodyStr.startsWith("{") && bodyStr.contains("\"keys\"")) {
+                        Log.d(TAG, "ClearKey license acquired from $cleanUrl (HTTP ${resp.code})")
+                        return bodyStr.toByteArray(Charsets.UTF_8)
+                    }
+                    if (resp.isSuccessful && bodyStr.contains(":") && !bodyStr.contains("<") && bodyStr.length in 60..90) {
+                        val converted = hexToClearKeyJson(bodyStr)
+                        if (converted != null) {
+                            Log.d(TAG, "Converted hex ClearKey from $cleanUrl (HTTP ${resp.code})")
+                            return converted.toByteArray(Charsets.UTF_8)
+                        }
+                    }
+                    Log.w(TAG, "ClearKey endpoint $cleanUrl HTTP ${resp.code} body lacked valid keys: ${bodyStr.take(120)}")
+                    null
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "ClearKey request failed for $cleanUrl: ${e.message}")
+                null
+            }
+        }
+
+        val challengeStr = if (requestData != null && requestData.isNotEmpty()) {
+            String(requestData, Charsets.UTF_8)
+        } else {
+            "{\"kids\":[]}"
+        }
+
+        // 1. POST MediaDrm challenge payload (real KIDs)
+        extractKeysPayload(
+            buildBaseRequest()
+                .post(challengeStr.toRequestBody("application/json".toMediaType()))
+                .header("Content-Type", "application/json")
+                .build()
+        )?.let { return it }
+
+        // 2. Fallback POST with {"kids":[]} if challenge differed
+        if (challengeStr != "{\"kids\":[]}") {
+            extractKeysPayload(
+                buildBaseRequest()
+                    .post("{\"kids\":[]}".toRequestBody("application/json".toMediaType()))
+                    .header("Content-Type", "application/json")
+                    .build()
+            )?.let { return it }
+        }
+
+        // 3. Fallback GET for GET-only ClearKey servers
+        return extractKeysPayload(buildBaseRequest().get().build())
+    }
+
+    private fun handlePlaybackError(message: String, httpCode: Int = 0) {
         if (retryCount < maxRetries) {
             retryCount++
             _playbackState.value = PlaybackState.Error(
@@ -812,9 +919,28 @@ class TVPlayerManager(private val context: Context) {
             )
             retryJob?.cancel()
             retryJob = scope.launch {
-                delay(1200L * retryCount)
-                Log.d(TAG, "Retrying channel ${currentChannel?.name} (Attempt $retryCount/$maxRetries)...")
-                currentChannel?.let { playChannel(it, isRetry = true) }
+                val ch = currentChannel ?: return@launch
+                val isTokenChannel = ch.streamUrl.contains("token=", ignoreCase = true) ||
+                    ch.name.contains("activate", ignoreCase = true)
+                val shouldRefreshToken = !hasRefreshedTokenForTune && ch.providerId != 1L && isTokenChannel &&
+                    (httpCode == 403 || httpCode == 543 || httpCode == 401 || httpCode == 0)
+                delay(if (retryCount == 1 && shouldRefreshToken) 400L else 1200L * retryCount)
+                // If an HTTP 401/403/543 or token stream fails on a custom provider, refresh the provider first
+                if (shouldRefreshToken) {
+                    val handler = tokenRefreshHandler
+                    if (handler != null) {
+                        hasRefreshedTokenForTune = true
+                        Log.d(TAG, "HTTP $httpCode on '${ch.name}' -> refreshing provider playlist for fresh token...")
+                        val refreshed = try { handler.invoke(ch) } catch (_: Exception) { null }
+                        if (refreshed != null) {
+                            Log.d(TAG, "Retrying '${refreshed.name}' with freshly synced stream URL")
+                            playChannel(refreshed, isRetry = true)
+                            return@launch
+                        }
+                    }
+                }
+                Log.d(TAG, "Retrying channel ${ch.name} (Attempt $retryCount/$maxRetries)...")
+                playChannel(ch, isRetry = true)
             }
         } else {
             _playbackState.value = PlaybackState.Error(

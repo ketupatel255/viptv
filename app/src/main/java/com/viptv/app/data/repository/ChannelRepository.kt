@@ -293,7 +293,7 @@ class ChannelRepository(
             Log.d(TAG, "Syncing provider '${provider.name}' from: $logUrl")
             val request = Request.Builder()
                 .url(provider.m3uUrl)
-                .header("User-Agent", "OTT Navigator/1.6.8.5 (Linux; Android 11; TV)")
+                .header("User-Agent", "OTT Navigator/1.7.1.4 (Linux; Android 11; TV) ExoPlayerLib/2.18.1")
                 .header("Accept", "*/*")
                 .header("Connection", "close")
                 .build()
@@ -396,6 +396,26 @@ class ChannelRepository(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed syncing provider '${provider.name}'", e)
+        }
+    }
+
+    suspend fun refreshChannelFromProvider(channel: Channel): Channel? = withContext(Dispatchers.IO) {
+        try {
+            val provider = providerDao.getProviderById(channel.providerId) ?: return@withContext null
+            Log.d(TAG, "Refreshing stream token for '${channel.name}' from '${provider.name}'...")
+            syncProvider(provider)
+            val refreshedList = channelDao.getChannelsForProvider(provider.id)
+            val baseTarget = channel.streamUrl.substringBefore("?").substringBefore("|")
+            refreshedList.find {
+                it.channelNumber == channel.channelNumber && it.name == channel.name
+            } ?: refreshedList.find {
+                it.name.equals(channel.name, ignoreCase = true)
+            } ?: refreshedList.find {
+                it.streamUrl.substringBefore("?").substringBefore("|") == baseTarget
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed refreshing channel '${channel.name}': ${e.message}")
+            null
         }
     }
 

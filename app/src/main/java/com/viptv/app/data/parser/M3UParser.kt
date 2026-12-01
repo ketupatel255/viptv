@@ -128,20 +128,32 @@ object M3UParser {
                         if (o.isNotEmpty()) currentOrigin = o
                     }
                 } else if (line.startsWith("#EXTVLCOPT:", ignoreCase = true) || line.startsWith("#KODIPROP:", ignoreCase = true)) {
-                    val ua = extractAttribute(USER_AGENT_PATTERN, line)
+                    var ua = extractAttribute(USER_AGENT_PATTERN, line)
                     if (ua.isNotEmpty()) {
+                        if (ua.startsWith("user-agent ", ignoreCase = true) || ua.startsWith("user-agent:", ignoreCase = true)) {
+                            ua = ua.substring(11).trim()
+                        }
                         currentUserAgent = ua
                     }
-                    val cookie = extractAttribute(COOKIE_PATTERN, line)
+                    var cookie = extractAttribute(COOKIE_PATTERN, line)
                     if (cookie.isNotEmpty()) {
+                        if (cookie.startsWith("cookie ", ignoreCase = true) || cookie.startsWith("cookie:", ignoreCase = true)) {
+                            cookie = cookie.substring(7).trim()
+                        }
                         currentCookie = cookie
                     }
-                    val ref = extractAttribute(REFERRER_PATTERN, line)
+                    var ref = extractAttribute(REFERRER_PATTERN, line)
                     if (ref.isNotEmpty()) {
+                        if (ref.startsWith("referer ", ignoreCase = true) || ref.startsWith("referer:", ignoreCase = true)) {
+                            ref = ref.substring(8).trim()
+                        }
                         currentReferrer = ref
                     }
-                    val origin = extractAttribute(ORIGIN_PATTERN, line)
+                    var origin = extractAttribute(ORIGIN_PATTERN, line)
                     if (origin.isNotEmpty()) {
+                        if (origin.startsWith("origin ", ignoreCase = true) || origin.startsWith("origin:", ignoreCase = true)) {
+                            origin = origin.substring(7).trim()
+                        }
                         currentOrigin = origin
                     }
                     val type = extractAttribute(LICENSE_TYPE_PATTERN, line)
@@ -221,6 +233,7 @@ object M3UParser {
                         // Reset temporary fields
                         currentTvgId = ""
                         currentLogoUrl = ""
+                        currentGroup = "General"
                         currentName = ""
                         currentUserAgent = null
                         currentCookie = null

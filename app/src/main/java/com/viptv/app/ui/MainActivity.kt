@@ -226,6 +226,9 @@ class MainActivity : AppCompatActivity() {
         playerManager.initializePlayer(binding.playerView, repository.getBufferMode())
         playerManager.setVideoQuality(repository.getVideoQualityMode())
         playerManager.setAspectRatio(binding.playerView, repository.getAspectRatioMode())
+        playerManager.setTokenRefreshHandler { channel ->
+            repository.refreshChannelFromProvider(channel)
+        }
 
         // Collect Player states
         lifecycleScope.launch {
@@ -829,8 +832,14 @@ class MainActivity : AppCompatActivity() {
                                     currentCategory = target.group.ifEmpty { "All" }
                                     tuneToChannel(target)
                                 } else {
-                                    // If current channel is no longer active (its provider was disabled), switch to first available channel
-                                    if (!channels.any { it.id == currentChannel?.id }) {
+                                    val cur = currentChannel!!
+                                    val matching = channels.find { it.id == cur.id }
+                                        ?: channels.find { it.channelNumber == cur.channelNumber && it.providerId == cur.providerId }
+                                        ?: channels.find { it.name == cur.name && it.providerId == cur.providerId }
+                                    if (matching != null) {
+                                        currentChannel = matching
+                                    } else {
+                                        // Provider was disabled or channel removed; switch to first available channel
                                         tuneToChannel(channels.first())
                                     }
                                 }
