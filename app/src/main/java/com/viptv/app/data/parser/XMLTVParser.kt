@@ -8,20 +8,23 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.BufferedInputStream
 import java.io.InputStream
 import java.io.PushbackInputStream
-import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.regex.Pattern
 import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
 
 object XMLTVParser {
 
     private const val TAG = "XMLTVParser"
     private const val BATCH_SIZE = 250
 
-    // Common channel aliases for DTH/Cable Indian names
+    // Common channel aliases for Indian DTH/Cable/OTT names
     private val ALIASES = mapOf(
         "navbharat" to "timesnownavbharat",
         "rrepublic" to "republic",
+        "republictv" to "republic",
         "9xjalwa" to "9xjalwa",
         "9xjhakas" to "9xjhakaas",
         "pitaaramovies" to "pitaara",
@@ -33,14 +36,67 @@ object XMLTVParser {
         "9xmmusic" to "9xm"
     )
 
+    private val DATE_PATTERN = Pattern.compile(
+        "^(\\d{4})(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})?(?:\\s*(Z|UTC|GMT|([+-])(\\d{2}):?(\\d{2})))?.*$",
+        Pattern.CASE_INSENSITIVE
+    )
+
+    private val NOISE_TOKEN_REGEX = Regex("\\b(fhd|uhd|4k|hd|sd|hevc|vip|live|india|in)\\b")
+
+    /** Exact lowercase alphanumeric key (e.g. "Colors HD+" -> "colorshd", "Star TV" -> "startv"). */
+    fun exactClean(s: String?): String {
+        if (s.isNullOrBlank()) return ""
+        return s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+    }
+
+    /** Normalized name stripping quality suffixes safely without corrupting "MTV", "NDTV", "TV9", etc. */
     fun cleanName(s: String?): String {
-        if (s.isNullOrEmpty()) return ""
-        var cleaned = s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-        val noiseWords = listOf("fhd", "hd", "tv", "channel", "live", "music", "india")
-        for (w in noiseWords) {
-            cleaned = cleaned.replace(w, "")
+        if (s.isNullOrBlank()) return ""
+        var normalized = s.lowercase(Locale.ROOT)
+            .replace("+", "plus")
+            .replace("&", "and")
+            // Strip provider prefixes like "JIOTV+ | " or "TS | "
+            .substringAfter("|")
+            .trim()
+        normalized = normalized.replace(NOISE_TOKEN_REGEX, " ")
+        val cleaned = normalized.replace(Regex("[^a-z0-9]"), "")
+        return cleaned.ifEmpty { exactClean(s) }
+    }
+
+    private fun openXmlStream(rawInputStream: InputStream): InputStream {
+        val pushback = PushbackInputStream(BufferedInputStream(rawInputStream, 16384), 4)
+        val header = ByteArray(4)
+        val read = pushback.read(header)
+        if (read > 0) {
+            pushback.unread(header, 0, read)
         }
-        return cleaned
+
+        val uncompressed: InputStream = when {
+            read >= 2 && (header[0].toInt() and 0xFF) == 0x1F && (header[1].toInt() and 0xFF) == 0x8B -> {
+                GZIPInputStream(BufferedInputStream(pushback, 16384))
+            }
+            read >= 2 && (header[0].toInt() and 0xFF) == 0x50 && (header[1].toInt() and 0xFF) == 0x4B -> {
+                ZipInputStream(BufferedInputStream(pushback, 16384)).apply {
+                    nextEntry
+                }
+            }
+            else -> BufferedInputStream(pushback, 16384)
+        }
+
+        // Strip UTF-8 BOM (EF BB BF) if present before <?xml
+        val bomCheck = PushbackInputStream(uncompressed, 3)
+        val bom = ByteArray(3)
+        val bomRead = bomCheck.read(bom)
+        if (bomRead == 3 &&
+            (bom[0].toInt() and 0xFF) == 0xEF &&
+            (bom[1].toInt() and 0xFF) == 0xBB &&
+            (bom[2].toInt() and 0xFF) == 0xBF
+        ) {
+            return bomCheck
+        } else if (bomRead > 0) {
+            bomCheck.unread(bom, 0, bomRead)
+        }
+        return bomCheck
     }
 
     suspend fun parseStream(
@@ -49,42 +105,71 @@ object XMLTVParser {
         onBatchParsed: suspend (List<EPGProgram>) -> Unit
     ): Int {
         var totalParsedCount = 0
+        val inputStream = openXmlStream(rawInputStream)
 
-        // Auto-detect GZIP compression via magic bytes (0x1f, 0x8b)
-        val pushbackStream = PushbackInputStream(rawInputStream, 2)
-        val header = ByteArray(2)
-        val bytesRead = pushbackStream.read(header)
-        pushbackStream.unread(header, 0, bytesRead)
+        // Pre-index all enabled channels (1 key -> multiple matching Channel objects across providers/qualities)
+        val channelsByTvgId = mutableMapOf<String, MutableList<Channel>>()
+        val channelsByExactAlpha = mutableMapOf<String, MutableList<Channel>>()
+        val channelsByFuzzyClean = mutableMapOf<String, MutableList<Channel>>()
 
-        val inputStream: InputStream = if (bytesRead == 2 &&
-            (header[0].toInt() and 0xff == 0x1f) &&
-            (header[1].toInt() and 0xff == 0x8b)
-        ) {
-            GZIPInputStream(BufferedInputStream(pushbackStream))
-        } else {
-            BufferedInputStream(pushbackStream)
+        fun MutableMap<String, MutableList<Channel>>.addChannel(key: String, ch: Channel) {
+            if (key.isEmpty()) return
+            val list = getOrPut(key) { mutableListOf() }
+            if (list.none { it.id == ch.id && it.channelNumber == ch.channelNumber }) {
+                list.add(ch)
+            }
         }
-
-        // Pre-index existing channels
-        val channelsByTvgId = mutableMapOf<String, Channel>()
-        val channelsByCleanName = mutableMapOf<String, Channel>()
 
         for (ch in channels) {
-            if (ch.tvgId.isNotEmpty()) {
-                channelsByTvgId[ch.tvgId] = ch
+            val tvgKey = ch.tvgId.trim().lowercase(Locale.ROOT)
+            if (tvgKey.isNotEmpty()) {
+                channelsByTvgId.addChannel(tvgKey, ch)
+                channelsByExactAlpha.addChannel(exactClean(tvgKey), ch)
             }
-            val cleaned = cleanName(ch.name)
-            if (cleaned.isNotEmpty()) {
-                channelsByCleanName[cleaned] = ch
-            }
+            channelsByExactAlpha.addChannel(exactClean(ch.name), ch)
+            channelsByFuzzyClean.addChannel(cleanName(ch.name), ch)
         }
 
-        val epgCidToChannel = mutableMapOf<String, Channel>()
+        fun findMatchingChannels(rawIdOrName: String): List<Channel> {
+            val key = rawIdOrName.trim().lowercase(Locale.ROOT)
+            if (key.isEmpty()) return emptyList()
 
-        // Time window: only keep programs from (now - 6 hours) to (now + 36 hours)
+            val results = linkedSetOf<Channel>()
+            channelsByTvgId[key]?.let { results.addAll(it) }
+
+            val exact = exactClean(rawIdOrName)
+            if (exact.isNotEmpty()) {
+                channelsByExactAlpha[exact]?.let { results.addAll(it) }
+                ALIASES[exact]?.let { alias ->
+                    channelsByExactAlpha[alias]?.let { results.addAll(it) }
+                    channelsByFuzzyClean[alias]?.let { results.addAll(it) }
+                }
+            }
+
+            if (results.isEmpty()) {
+                val fuzzy = cleanName(rawIdOrName)
+                if (fuzzy.isNotEmpty()) {
+                    channelsByFuzzyClean[fuzzy]?.let { results.addAll(it) }
+                    ALIASES[fuzzy]?.let { alias ->
+                        channelsByFuzzyClean[alias]?.let { results.addAll(it) }
+                    }
+                    // Also check reverse alias match
+                    for ((k, aliasVal) in ALIASES) {
+                        if (aliasVal == fuzzy) {
+                            channelsByFuzzyClean[k]?.let { results.addAll(it) }
+                        }
+                    }
+                }
+            }
+            return results.toList()
+        }
+
+        val epgCidToChannels = mutableMapOf<String, MutableSet<Channel>>()
+
+        // Time window: (now - 6 hours) to (now + 48 hours)
         val now = System.currentTimeMillis()
         val minTimeCutoff = now - (6L * 3600L * 1000L)
-        val maxTimeCutoff = now + (36L * 3600L * 1000L)
+        val maxTimeCutoff = now + (48L * 3600L * 1000L)
 
         val factory = XmlPullParserFactory.newInstance()
         factory.isNamespaceAware = false
@@ -92,10 +177,7 @@ object XMLTVParser {
         parser.setInput(inputStream, "UTF-8")
 
         val batch = mutableListOf<EPGProgram>()
-
-        val dateFormatWithTz = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
-        val dateFormatNoTz = SimpleDateFormat("yyyyMMddHHmmss", Locale.US)
-        dateFormatNoTz.timeZone = TimeZone.getTimeZone("UTC")
+        val utcCalendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US)
 
         var eventType = parser.eventType
 
@@ -103,13 +185,14 @@ object XMLTVParser {
             if (eventType == XmlPullParser.START_TAG) {
                 when (parser.name) {
                     "channel" -> {
-                        val cid = parser.getAttributeValue(null, "id") ?: ""
-                        var displayName = ""
+                        val cid = parser.getAttributeValue(null, "id")?.trim() ?: ""
+                        val displayNames = mutableListOf<String>()
 
                         while (true) {
                             val innerEvent = parser.next()
                             if (innerEvent == XmlPullParser.START_TAG && parser.name == "display-name") {
-                                displayName = parser.nextText()
+                                val dn = parser.nextText().trim()
+                                if (dn.isNotEmpty()) displayNames.add(dn)
                             } else if (innerEvent == XmlPullParser.END_TAG && parser.name == "channel") {
                                 break
                             } else if (innerEvent == XmlPullParser.END_DOCUMENT) {
@@ -118,40 +201,29 @@ object XMLTVParser {
                         }
 
                         if (cid.isNotEmpty()) {
-                            // Match channel
-                            var matched: Channel? = channelsByTvgId[cid]
-                            if (matched == null && displayName.isNotEmpty()) {
-                                val cleanDisp = cleanName(displayName)
-                                matched = channelsByCleanName[cleanDisp]
-                                if (matched == null) {
-                                    // Check aliases
-                                    for ((k, aliasClean) in ALIASES) {
-                                        if (aliasClean == cleanDisp && channelsByCleanName.containsKey(k)) {
-                                            matched = channelsByCleanName[k]
-                                            break
-                                        }
-                                    }
-                                }
-                            }
-                            if (matched != null) {
-                                epgCidToChannel[cid] = matched
+                            val cidKey = cid.lowercase(Locale.ROOT)
+                            val targetSet = epgCidToChannels.getOrPut(cidKey) { linkedSetOf() }
+                            targetSet.addAll(findMatchingChannels(cid))
+                            for (dn in displayNames) {
+                                targetSet.addAll(findMatchingChannels(dn))
                             }
                         }
                     }
 
                     "programme" -> {
-                        val progCid = parser.getAttributeValue(null, "channel") ?: ""
-                        val startAttr = parser.getAttributeValue(null, "start") ?: ""
-                        val stopAttr = parser.getAttributeValue(null, "stop") ?: ""
+                        val progCid = parser.getAttributeValue(null, "channel")?.trim() ?: ""
+                        val startAttr = parser.getAttributeValue(null, "start")?.trim() ?: ""
+                        val stopAttr = parser.getAttributeValue(null, "stop")?.trim() ?: ""
 
-                        val matchedChannel = epgCidToChannel[progCid] ?: channelsByTvgId[progCid]
+                        val progKey = progCid.lowercase(Locale.ROOT)
+                        val matchedChannels = epgCidToChannels[progKey]?.takeIf { it.isNotEmpty() }?.toList()
+                            ?: findMatchingChannels(progCid)
 
-                        if (matchedChannel == null) {
+                        if (matchedChannels.isEmpty()) {
                             skipTag(parser)
                         } else {
-                            // Parse start and end timestamps
-                            val startTime = parseDate(startAttr, dateFormatWithTz, dateFormatNoTz)
-                            val endTime = parseDate(stopAttr, dateFormatWithTz, dateFormatNoTz)
+                            val startTime = parseDate(startAttr, utcCalendar)
+                            val endTime = parseDate(stopAttr, utcCalendar)
 
                             if (startTime != null && endTime != null &&
                                 endTime >= minTimeCutoff && startTime <= maxTimeCutoff
@@ -176,22 +248,30 @@ object XMLTVParser {
                                     }
                                 }
 
-                                if (title.isNotEmpty()) {
-                                    val program = EPGProgram(
-                                        channelTvgId = matchedChannel.tvgId,
-                                        channelNumber = matchedChannel.channelNumber,
-                                        title = title.trim(),
-                                        description = desc.trim(),
-                                        category = category.trim(),
-                                        startTime = startTime,
-                                        endTime = endTime
-                                    )
-                                    batch.add(program)
-                                    totalParsedCount++
+                                val cleanTitle = title.trim()
+                                if (cleanTitle.isNotEmpty()) {
+                                    val cleanDesc = desc.trim()
+                                    val cleanCategory = category.trim()
+                                    val seenNumbers = hashSetOf<Int>()
+                                    for (ch in matchedChannels) {
+                                        if (seenNumbers.add(ch.channelNumber)) {
+                                            val program = EPGProgram(
+                                                channelTvgId = ch.tvgId,
+                                                channelNumber = ch.channelNumber,
+                                                title = cleanTitle,
+                                                description = cleanDesc,
+                                                category = cleanCategory,
+                                                startTime = startTime,
+                                                endTime = endTime
+                                            )
+                                            batch.add(program)
+                                            totalParsedCount++
 
-                                    if (batch.size >= BATCH_SIZE) {
-                                        onBatchParsed(batch.toList())
-                                        batch.clear()
+                                            if (batch.size >= BATCH_SIZE) {
+                                                onBatchParsed(batch.toList())
+                                                batch.clear()
+                                            }
+                                        }
                                     }
                                 }
                             } else {
@@ -213,19 +293,37 @@ object XMLTVParser {
         return totalParsedCount
     }
 
-    private fun parseDate(
-        dateStr: String,
-        withTz: SimpleDateFormat,
-        noTz: SimpleDateFormat
-    ): Long? {
+    /**
+     * Parses standard XMLTV dates with or without spaces/colons/seconds/timezone offsets:
+     * e.g. "20261202013000 +0530", "20261202013000+0530", "20261202013000 +05:30", "20261202013000Z"
+     */
+    private fun parseDate(dateStr: String, utcCal: Calendar): Long? {
         if (dateStr.isEmpty()) return null
+        val matcher = DATE_PATTERN.matcher(dateStr.trim())
+        if (!matcher.matches()) return null
         return try {
-            if (dateStr.contains(" ")) {
-                withTz.parse(dateStr)?.time
-            } else {
-                noTz.parse(dateStr)?.time
+            val year = matcher.group(1)!!.toInt()
+            val month = matcher.group(2)!!.toInt() - 1
+            val day = matcher.group(3)!!.toInt()
+            val hour = matcher.group(4)!!.toInt()
+            val minute = matcher.group(5)!!.toInt()
+            val second = matcher.group(6)?.toIntOrNull() ?: 0
+
+            utcCal.clear()
+            utcCal.set(year, month, day, hour, minute, second)
+            utcCal.set(Calendar.MILLISECOND, 0)
+            var utcMillis = utcCal.timeInMillis
+
+            val signStr = matcher.group(8)
+            val tzHour = matcher.group(9)?.toIntOrNull()
+            val tzMin = matcher.group(10)?.toIntOrNull()
+            if (signStr != null && tzHour != null && tzMin != null) {
+                val offsetMillis = ((tzHour * 60L) + tzMin) * 60_000L
+                // If timestamp is in local time at +0530, subtract offset to obtain UTC millis
+                utcMillis = if (signStr == "+") utcMillis - offsetMillis else utcMillis + offsetMillis
             }
-        } catch (e: Exception) {
+            utcMillis
+        } catch (_: Exception) {
             null
         }
     }

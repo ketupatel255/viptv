@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         val app = application as VIPTVApplication
         repository = app.channelRepository
         playerManager = TVPlayerManager(this)
+        updateManager = OTAUpdateManager(this)
 
         initViews()
         initPlayer()
@@ -506,6 +507,25 @@ class MainActivity : AppCompatActivity() {
             updateSettingsUI()
         }
 
+        // 4b. Channel Sort Order (OTT Navigator Style)
+        binding.btnSettingChannelSort.setOnClickListener {
+            val currentMode = repository.getChannelSortMode()
+            val nextMode = (currentMode + 1) % 5
+            repository.setChannelSortMode(nextMode)
+            allChannelsList = repository.sortChannels(allChannelsList, nextMode)
+            buildCategories(allChannelsList)
+            filterChannelsByCategory(currentCategory)
+            updateSettingsUI()
+            val names = arrayOf(
+                "Provider Order",
+                "Name (A → Z)",
+                "Name (Z → A)",
+                "Number (1 → 9)",
+                "Favorites First"
+            )
+            Toast.makeText(this, "Channel Sort: ${names[nextMode]}", Toast.LENGTH_SHORT).show()
+        }
+
         // 5. Manage Playlists & Providers (OTT Navigator Style)
         binding.btnSettingManageProviders.setOnClickListener {
             hideSettingsDialog()
@@ -573,6 +593,20 @@ class MainActivity : AppCompatActivity() {
         val bootEnabled = repository.isAutoBootEnabled()
         binding.btnSettingAutoBoot.text = if (bootEnabled) "ENABLED" else "DISABLED"
         binding.btnSettingAutoBoot.setTextColor(getColor(if (bootEnabled) R.color.stb_cyan else R.color.stb_text_secondary))
+
+        val sortNames = arrayOf(
+            "Provider Order",
+            "Name (A → Z)",
+            "Name (Z → A)",
+            "Number (1 → 9)",
+            "Favorites First"
+        )
+        binding.btnSettingChannelSort.text = sortNames.getOrElse(repository.getChannelSortMode()) { "Provider Order" }
+
+        if (::updateManager.isInitialized) {
+            val (vName, _) = updateManager.getCurrentAppVersion()
+            binding.tvDeveloperCredit.text = "VIPTV v$vName • Developed by Ketu Tech"
+        }
 
         binding.btnSettingSyncPlaylist.text = "🔄 Sync Now"
         binding.btnSettingCheckUpdate.text = "⚡ Check Update"
@@ -1003,7 +1037,8 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // Collect All Channels from Active Providers
                 launch {
-                    repository.allChannels.collectLatest { channels ->
+                    repository.allChannels.collectLatest { rawChannels ->
+                        val channels = repository.sortChannels(rawChannels)
                         allChannelsList = channels
                         binding.tvTotalChannelsBadge.text = "${channels.size} CH"
 
@@ -1052,6 +1087,15 @@ class MainActivity : AppCompatActivity() {
                         providerAdapter.submitList(providers)
                         val activeCount = providers.count { it.isEnabled }
                         binding.btnSettingManageProviders.text = "📡 Manage ($activeCount Active)"
+                    }
+                }
+
+                // Refresh Bottom Info Bar live whenever M3U-inline or fallback EPG sync completes
+                launch {
+                    repository.epgUpdatedFlow.collectLatest {
+                        if (binding.llBottomBanner.visibility == View.VISIBLE) {
+                            currentChannel?.let { refreshBottomBannerEpg(it) }
+                        }
                     }
                 }
             }
@@ -1136,29 +1180,11 @@ class MainActivity : AppCompatActivity() {
         filteredChannelsList = filtered
         quickChannelAdapter.submitList(filtered)
         binding.tvActiveCategoryTitle.text = "${category.uppercase()} (${filtered.size})"
-        updateGuideEpg(filtered)
     }
 
     private fun updateGuideEpg(channels: List<Channel>) {
+        // EPG is shown exclusively on the bottom channel info bar per user preference.
         guideEpgJob?.cancel()
-        if (channels.isEmpty()) return
-        guideEpgJob = lifecycleScope.launch(Dispatchers.IO) {
-            delay(120L)
-            val now = System.currentTimeMillis()
-            val progMap = mutableMapOf<Int, String>()
-            for (ch in channels) {
-                val prog = repository.getCurrentProgram(ch, now)
-                if (prog != null) {
-                    val timeStr = "${formatEpgTime(prog.startTime)} - ${formatEpgTime(prog.endTime)}"
-                    progMap[ch.channelNumber] = "${prog.title} ($timeStr)"
-                }
-            }
-            if (progMap.isNotEmpty()) {
-                withContext(Dispatchers.Main) {
-                    quickChannelAdapter.setPrograms(progMap)
-                }
-            }
-        }
     }
 
     private fun tuneToChannel(channel: Channel) {
@@ -1197,7 +1223,11 @@ class MainActivity : AppCompatActivity() {
             alpha = 1.0f
         }
 
-        // Fetch Real Live EPG Schedule from Room Database
+        refreshBottomBannerEpg(channel)
+        handler.postDelayed(hideBannerRunnable, BANNER_AUTO_HIDE_MS)
+    }
+
+    private fun refreshBottomBannerEpg(channel: Channel) {
         lifecycleScope.launch(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             val currentProg = repository.getCurrentProgram(channel, now)
@@ -1226,13 +1256,11 @@ class MainActivity : AppCompatActivity() {
                     val nextStartStr = formatEpgTime(nextProg.startTime)
                     val nextEndStr = formatEpgTime(nextProg.endTime)
                     binding.tvNextTimeSlot.text = "$nextStartStr - $nextEndStr"
-                } else if (currentProg == null) {
+                } else {
                     applyFallbackNextProgram(channel)
                 }
             }
         }
-
-        handler.postDelayed(hideBannerRunnable, BANNER_AUTO_HIDE_MS)
     }
 
     private fun applyFallbackNowProgram(channel: Channel) {

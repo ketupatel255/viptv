@@ -83,13 +83,8 @@ class QuickChannelAdapter(
         }
 
         fun bindProgram(channel: Channel) {
-            val prog = programMap[channel.channelNumber]
-            if (!prog.isNullOrEmpty()) {
-                binding.tvItemChannelProgram.text = prog
-                binding.tvItemChannelProgram.visibility = View.VISIBLE
-            } else {
-                binding.tvItemChannelProgram.visibility = View.GONE
-            }
+            // EPG shows only in the bottom Channel Info Bar, keeping Guide boxes clean & compact.
+            binding.tvItemChannelProgram.visibility = View.GONE
         }
 
         fun bind(channel: Channel) {

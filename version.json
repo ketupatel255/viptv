@@ -1,8 +1,8 @@
 {
-  "versionCode": 7,
-  "versionName": "1.0.6",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.6.apk",
-  "releaseDate": "2026-11-30",
-  "releaseNotes": "• IPv4-first fast connection to solve Cloudflare/CDN playlist hangs\n• Full ClearKey hex key (KID:KEY) to W3C ClearKey JSON conversion for instant DASH decryption\n• Always accessible Settings from No Signal screen & Channel Guide even with 0 channels\n• High-volume playlist streaming (>2,200 channels) with chunked Room DB batching\n• Robust M3U attribute parsing for unquoted/quoted tags and multiple KODIPROP directives",
+  "versionCode": 8,
+  "versionName": "1.0.7",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.7.apk",
+  "releaseDate": "2026-12-02",
+  "releaseNotes": "• Automatic EPG extraction & live sync directly from M3U headers (x-tvg-url / url-tvg / multi-URLs)\n• Upgraded XMLTV parser matching by tvg-id, tvg-name, display-names, aliases & all timezone formats\n• OTT Navigator-style Channel Sort Order in Settings (Provider Order / A to Z / Z to A / Number / Favorites First)\n• Improved Android TV Box remote focus isolation & compact Guide layout",
   "mandatory": false
 }

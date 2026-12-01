@@ -13,7 +13,10 @@ data class M3UResult(
 
 object M3UParser {
 
-    private val EPG_URL_PATTERN = Pattern.compile("(?:x-tvg-url|url-tvg)\\s*=\\s*\"([^\"]*)\"", Pattern.CASE_INSENSITIVE)
+    private val EPG_URL_PATTERN = Pattern.compile(
+        "(?:x-tvg-url|url-tvg|tvg-url|epg-url|x_tvg_url|url_tvg)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"']+))",
+        Pattern.CASE_INSENSITIVE
+    )
     private val TVG_ID_PATTERN = Pattern.compile("tvg-id\\s*=\\s*\"([^\"]*)\"|tvg-id\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
     private val TVG_NAME_PATTERN = Pattern.compile("tvg-name\\s*=\\s*\"([^\"]*)\"|tvg-name\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
     private val TVG_LOGO_PATTERN = Pattern.compile("tvg-logo\\s*=\\s*\"([^\"]*)\"|tvg-logo\\s*=\\s*([^\\s,]+)", Pattern.CASE_INSENSITIVE)
@@ -26,6 +29,48 @@ object M3UParser {
     private val LICENSE_TYPE_PATTERN = Pattern.compile("license_type\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
     private val LICENSE_KEY_PATTERN = Pattern.compile("license_key\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
+    /** Split comma/semicolon/whitespace separated EPG URLs and keep valid HTTP/HTTPS URLs. */
+    fun splitEpgUrls(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(',', ';', ' ', '\t', '\n', '\r')
+            .map { it.trim().trim('"', '\'') }
+            .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+            .distinct()
+    }
+
+    /** Fast header-only scan to extract EPG URL(s) from #EXTM3U without parsing all channels. */
+    fun extractHeaderEpgUrl(inputStream: InputStream): String? {
+        return try {
+            val foundUrls = linkedSetOf<String>()
+            BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
+                var checkedLines = 0
+                while (checkedLines < 15) {
+                    val raw = reader.readLine() ?: break
+                    checkedLines++
+                    val line = raw.trim().removePrefix("\uFEFF")
+                    if (line.isEmpty()) continue
+                    if (line.startsWith("#EXTM3U", ignoreCase = true) || line.contains("tvg-url", ignoreCase = true) || line.contains("url-tvg", ignoreCase = true)) {
+                        foundUrls.addAll(extractEpgUrlsFromLine(line))
+                    }
+                    if (line.startsWith("#EXTINF", ignoreCase = true)) break
+                }
+            }
+            if (foundUrls.isNotEmpty()) foundUrls.joinToString(",") else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractEpgUrlsFromLine(line: String): List<String> {
+        val urls = linkedSetOf<String>()
+        val matcher = EPG_URL_PATTERN.matcher(line)
+        while (matcher.find()) {
+            val value = (matcher.group(1) ?: matcher.group(2) ?: matcher.group(3) ?: "").trim()
+            urls.addAll(splitEpgUrls(value))
+        }
+        return urls.toList()
+    }
+
     fun parse(inputStream: InputStream): List<Channel> {
         return parsePlaylist(inputStream).channels
     }
@@ -36,10 +81,11 @@ object M3UParser {
         providerId: Long = 1
     ): M3UResult {
         val channels = mutableListOf<Channel>()
-        var epgUrl: String? = null
+        val discoveredEpgUrls = linkedSetOf<String>()
         val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
 
         var currentTvgId = ""
+        var currentTvgName = ""
         var currentLogoUrl = ""
         var currentGroup = "General"
         var currentName = ""
@@ -57,18 +103,15 @@ object M3UParser {
         reader.useLines { lines ->
             for (rawLine in lines) {
                 lineCount++
-                val line = rawLine.trim()
+                val line = rawLine.trim().removePrefix("\uFEFF")
                 if (line.isEmpty()) continue
 
                 if (line.startsWith("#EXTM3U", ignoreCase = true)) {
-                    val foundEpg = extractAttribute(EPG_URL_PATTERN, line)
-                    if (foundEpg.isNotEmpty()) {
-                        epgUrl = foundEpg
-                    }
+                    discoveredEpgUrls.addAll(extractEpgUrlsFromLine(line))
                 } else if (line.startsWith("#EXTINF:", ignoreCase = true)) {
                     currentTvgId = extractAttribute(TVG_ID_PATTERN, line)
+                    currentTvgName = extractAttribute(TVG_NAME_PATTERN, line)
                     currentLogoUrl = extractAttribute(TVG_LOGO_PATTERN, line)
-                    val tvgName = extractAttribute(TVG_NAME_PATTERN, line)
                     val group = extractAttribute(GROUP_TITLE_PATTERN, line)
                     if (group.isNotEmpty()) {
                         currentGroup = group
@@ -78,8 +121,8 @@ object M3UParser {
                     val commaIndex = line.lastIndexOf(',')
                     currentName = if (commaIndex != -1 && commaIndex < line.length - 1) {
                         line.substring(commaIndex + 1).trim()
-                    } else if (tvgName.isNotEmpty()) {
-                        tvgName
+                    } else if (currentTvgName.isNotEmpty()) {
+                        currentTvgName
                     } else {
                         "Channel $channelNumber"
                     }
@@ -213,10 +256,11 @@ object M3UParser {
                         }
 
                         val cleanName = if (currentName.isNotEmpty()) currentName else "Channel $channelNumber"
+                        val resolvedTvgId = currentTvgId.ifEmpty { currentTvgName }
                         val channel = Channel(
                             channelNumber = channelNumber,
                             name = cleanName,
-                            tvgId = currentTvgId,
+                            tvgId = resolvedTvgId,
                             logoUrl = currentLogoUrl,
                             group = currentGroup,
                             streamUrl = streamUrl,
@@ -224,7 +268,7 @@ object M3UParser {
                             drmType = currentDrmType,
                             drmLicenseUrl = currentDrmLicenseUrl,
                             drmKey = currentDrmKey,
-                            orderIndex = channelNumber,
+                            orderIndex = channels.size,
                             providerId = providerId
                         )
                         channels.add(channel)
@@ -232,6 +276,7 @@ object M3UParser {
 
                         // Reset temporary fields
                         currentTvgId = ""
+                        currentTvgName = ""
                         currentLogoUrl = ""
                         currentGroup = "General"
                         currentName = ""
@@ -248,8 +293,9 @@ object M3UParser {
             }
         }
 
-        android.util.Log.d("M3UParser", "Parsed $lineCount total lines. Extracted ${channels.size} channels.")
-        return M3UResult(channels = channels, epgUrl = epgUrl)
+        val resolvedEpgUrl = if (discoveredEpgUrls.isNotEmpty()) discoveredEpgUrls.joinToString(",") else null
+        android.util.Log.d("M3UParser", "Parsed $lineCount lines -> ${channels.size} channels, inlineEpg=${resolvedEpgUrl ?: "none"}")
+        return M3UResult(channels = channels, epgUrl = resolvedEpgUrl)
     }
 
     private fun extractAttribute(pattern: Pattern, line: String): String {

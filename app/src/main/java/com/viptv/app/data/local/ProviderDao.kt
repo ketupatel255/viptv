@@ -45,6 +45,9 @@ interface ProviderDao {
     @Query("UPDATE providers SET channelCount = :count, lastSyncTime = :time WHERE id = :id")
     suspend fun updateProviderStats(id: Long, count: Int, time: Long)
 
+    @Query("UPDATE providers SET epgUrl = :epgUrl WHERE id = :id")
+    suspend fun updateProviderEpgUrl(id: Long, epgUrl: String?)
+
     @Query("SELECT COUNT(*) FROM providers")
     suspend fun getProviderCount(): Int
 }

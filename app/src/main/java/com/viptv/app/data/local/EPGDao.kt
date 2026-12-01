@@ -45,6 +45,9 @@ interface EPGDao {
     """)
     fun getNextProgramFlow(channelNumber: Int, tvgId: String, currentTime: Long): Flow<EPGProgram?>
 
+    @Query("DELETE FROM epg_programs WHERE channelNumber IN (:channelNumbers)")
+    suspend fun deleteProgramsForChannelNumbers(channelNumbers: List<Int>)
+
     @Query("DELETE FROM epg_programs WHERE endTime < :cutoffTime")
     suspend fun deleteOldPrograms(cutoffTime: Long)
 
@@ -53,4 +56,7 @@ interface EPGDao {
 
     @Query("SELECT COUNT(*) FROM epg_programs")
     suspend fun getProgramCount(): Int
+
+    @Query("SELECT COUNT(*) FROM epg_programs WHERE endTime > :currentTime")
+    suspend fun getActiveProgramCount(currentTime: Long): Int
 }

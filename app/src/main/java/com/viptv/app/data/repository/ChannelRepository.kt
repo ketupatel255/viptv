@@ -17,6 +17,9 @@ import com.viptv.app.data.parser.XMLTVParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
@@ -27,6 +30,7 @@ import java.io.File
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 private object IPv4FirstDns : Dns {
@@ -78,8 +82,20 @@ class ChannelRepository(
         private const val KEY_ASPECT_RATIO = "key_aspect_ratio"
         private const val KEY_VIDEO_QUALITY = "key_video_quality"
         private const val KEY_BUFFER_MODE = "key_buffer_mode"
+        private const val KEY_CHANNEL_SORT = "key_channel_sort"
         private const val KEY_EPG_URL = "key_epg_url"
+
+        const val SORT_PROVIDER = 0
+        const val SORT_NAME_ASC = 1
+        const val SORT_NAME_DESC = 2
+        const val SORT_NUMBER_ASC = 3
+        const val SORT_FAVORITES_FIRST = 4
     }
+
+    private val _epgUpdatedFlow = MutableSharedFlow<Long>(replay = 0, extraBufferCapacity = 2)
+    val epgUpdatedFlow: SharedFlow<Long> = _epgUpdatedFlow.asSharedFlow()
+
+    private val lastEpgSyncByUrl = ConcurrentHashMap<String, Long>()
 
     val allChannels: Flow<List<Channel>> = channelDao.getAllChannels()
     val distinctGroups: Flow<List<String>> = channelDao.getDistinctGroups()
@@ -148,6 +164,17 @@ class ChannelRepository(
     suspend fun toggleProvider(providerId: Long, isEnabled: Boolean) = withContext(Dispatchers.IO) {
         providerDao.setProviderEnabled(providerId, isEnabled)
         Log.d(TAG, "Provider $providerId toggled to enabled=$isEnabled")
+        if (isEnabled) {
+            val provider = providerDao.getProviderById(providerId)
+            if (provider != null) {
+                val urls = collectProviderEpgUrls(provider)
+                if (urls.isNotEmpty()) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        syncEpgUrls(urls, force = true)
+                    }
+                }
+            }
+        }
     }
 
     suspend fun addCustomProvider(name: String, m3uUrl: String, epgUrl: String?): Long = withContext(Dispatchers.IO) {
@@ -234,16 +261,43 @@ class ChannelRepository(
             precacheChannelLogos(existing.take(50))
         }
 
-        // 4. If EPG programs count is 0, trigger initial EPG sync
-        val progCount = epgDao.getProgramCount()
-        if (progCount == 0) {
-            val epgUrl = mainProvider.epgUrl ?: DEFAULT_EPG_URL
-            Log.d(TAG, "EPG is empty. Starting initial EPG sync from: $epgUrl")
-            syncEPG(epgUrl)
+        // 4. Collect EPG URLs from all enabled providers (including cached M3U headers) & sync if needed
+        val now = System.currentTimeMillis()
+        val activeProgCount = epgDao.getActiveProgramCount(now)
+        val enabledProviders = providerDao.getEnabledProvidersSync()
+        val startupEpgUrls = linkedSetOf<String>()
+        for (p in enabledProviders) {
+            startupEpgUrls.addAll(collectProviderEpgUrls(p))
+        }
+        if (startupEpgUrls.isEmpty()) {
+            startupEpgUrls.add(DEFAULT_EPG_URL)
+        }
+        if (activeProgCount == 0) {
+            Log.d(TAG, "Active EPG empty ($activeProgCount). Syncing EPG from: $startupEpgUrls")
+            CoroutineScope(Dispatchers.IO).launch {
+                syncEpgUrls(startupEpgUrls.toList(), force = true)
+            }
         }
 
-        // 5. Sync all active/enabled providers
-        syncAllEnabledProviders()
+        // 5. Sync all active/enabled providers (and their inline M3U EPG URLs)
+        syncAllEnabledProviders(forceEpg = false)
+    }
+
+    private suspend fun collectProviderEpgUrls(provider: Provider): List<String> {
+        val urls = linkedSetOf<String>()
+        urls.addAll(M3UParser.splitEpgUrls(provider.epgUrl))
+        val cacheFileName = if (provider.isMain) CACHE_FILE_NAME else "cached_provider_${provider.id}.m3u"
+        val cacheFile = File(context.filesDir, cacheFileName)
+        if (cacheFile.exists() && cacheFile.length() > 0) {
+            val headerEpg = M3UParser.extractHeaderEpgUrl(cacheFile.inputStream())
+            if (!headerEpg.isNullOrBlank()) {
+                urls.addAll(M3UParser.splitEpgUrls(headerEpg))
+                if (provider.epgUrl.isNullOrBlank()) {
+                    providerDao.updateProviderEpgUrl(provider.id, headerEpg)
+                }
+            }
+        }
+        return urls.toList()
     }
 
     suspend fun loadFromAssets(providerId: Long = 1) = withContext(Dispatchers.IO) {
@@ -274,13 +328,23 @@ class ChannelRepository(
         }
     }
 
-    suspend fun syncAllEnabledProviders() = withContext(Dispatchers.IO) {
+    suspend fun syncAllEnabledProviders(forceEpg: Boolean = true) = withContext(Dispatchers.IO) {
         try {
             ensureMainProviderExists()
             val activeProviders = providerDao.getEnabledProvidersSync()
             Log.d(TAG, "Starting sync for ${activeProviders.size} enabled providers...")
+            val allEpgUrls = linkedSetOf<String>()
             for (provider in activeProviders) {
-                syncProvider(provider)
+                val syncedUrls = syncProviderInternal(provider, triggerEpgAsync = false)
+                allEpgUrls.addAll(syncedUrls)
+            }
+            if (allEpgUrls.isEmpty()) {
+                allEpgUrls.add(DEFAULT_EPG_URL)
+            }
+            if (allEpgUrls.isNotEmpty()) {
+                CoroutineScope(Dispatchers.IO).launch {
+                    syncEpgUrls(allEpgUrls.toList(), force = forceEpg)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error during syncAllEnabledProviders", e)
@@ -288,6 +352,12 @@ class ChannelRepository(
     }
 
     suspend fun syncProvider(provider: Provider) = withContext(Dispatchers.IO) {
+        syncProviderInternal(provider, triggerEpgAsync = true)
+    }
+
+    private suspend fun syncProviderInternal(provider: Provider, triggerEpgAsync: Boolean): List<String> = withContext(Dispatchers.IO) {
+        val discoveredEpgUrls = linkedSetOf<String>()
+        discoveredEpgUrls.addAll(M3UParser.splitEpgUrls(provider.epgUrl))
         try {
             val logUrl = if (provider.isMain || provider.m3uUrl == DEFAULT_M3U_URL || provider.m3uUrl.contains("ketupatel255/viptv", ignoreCase = true)) "[PROTECTED_BUILT_IN_SOURCE]" else provider.m3uUrl
             Log.d(TAG, "Syncing provider '${provider.name}' from: $logUrl")
@@ -301,32 +371,32 @@ class ChannelRepository(
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
                 Log.w(TAG, "Sync failed for '${provider.name}' with HTTP code: ${response.code}")
-                return@withContext
+                return@withContext discoveredEpgUrls.toList()
             }
 
             val finalUrl = response.request.url.toString()
             if (finalUrl.contains("t.me") || finalUrl.contains("telegram.org")) {
                 Log.w(TAG, "Provider '${provider.name}' redirected to Telegram ($finalUrl). Aborting sync.")
-                return@withContext
+                return@withContext discoveredEpgUrls.toList()
             }
 
             val body = response.body
             if (body == null) {
                 Log.w(TAG, "Empty body returned for provider '${provider.name}'")
-                return@withContext
+                return@withContext discoveredEpgUrls.toList()
             }
 
             val bytes = body.bytes()
             if (bytes.isEmpty()) {
                 Log.w(TAG, "Empty byte content for provider '${provider.name}'")
-                return@withContext
+                return@withContext discoveredEpgUrls.toList()
             }
 
             // Check if returned content is HTML (e.g. Telegram / Cloudflare error page)
             val sample = String(bytes.take(256).toByteArray(), Charsets.UTF_8).trim()
             if (!sample.startsWith("#EXTM3U") && !sample.contains("#EXTINF") && (sample.startsWith("<") || sample.contains("<html", ignoreCase = true))) {
                 Log.w(TAG, "Provider '${provider.name}' returned HTML webpage instead of M3U playlist. Sample: ${sample.take(80)}")
-                return@withContext
+                return@withContext discoveredEpgUrls.toList()
             }
 
             // Save to disk cache for fast instant startup and offline recovery
@@ -384,11 +454,20 @@ class ChannelRepository(
                 // Pre-cache only first 50 logos to avoid network congestion
                 precacheChannelLogos(updatedChannels.take(50))
 
+                // Collect M3U inline EPG URL(s) and persist if provider had none configured
+                val m3uEpgUrls = M3UParser.splitEpgUrls(result.epgUrl)
+                if (m3uEpgUrls.isNotEmpty()) {
+                    discoveredEpgUrls.addAll(m3uEpgUrls)
+                    if (provider.epgUrl.isNullOrBlank()) {
+                        providerDao.updateProviderEpgUrl(provider.id, m3uEpgUrls.joinToString(","))
+                    }
+                }
+
                 // Sync EPG asynchronously in background so channels are available immediately
-                val epgToSync = provider.epgUrl ?: result.epgUrl
-                if (!epgToSync.isNullOrEmpty()) {
+                if (triggerEpgAsync && discoveredEpgUrls.isNotEmpty()) {
+                    val urlsToSync = discoveredEpgUrls.toList()
                     CoroutineScope(Dispatchers.IO).launch {
-                        syncEPG(epgToSync)
+                        syncEpgUrls(urlsToSync, force = true)
                     }
                 }
             } else {
@@ -397,13 +476,14 @@ class ChannelRepository(
         } catch (e: Exception) {
             Log.e(TAG, "Failed syncing provider '${provider.name}'", e)
         }
+        discoveredEpgUrls.toList()
     }
 
     suspend fun refreshChannelFromProvider(channel: Channel): Channel? = withContext(Dispatchers.IO) {
         try {
             val provider = providerDao.getProviderById(channel.providerId) ?: return@withContext null
             Log.d(TAG, "Refreshing stream token for '${channel.name}' from '${provider.name}'...")
-            syncProvider(provider)
+            syncProviderInternal(provider, triggerEpgAsync = false)
             val refreshedList = channelDao.getChannelsForProvider(provider.id)
             val baseTarget = channel.streamUrl.substringBefore("?").substringBefore("|")
             refreshedList.find {
@@ -419,47 +499,90 @@ class ChannelRepository(
         }
     }
 
-    suspend fun syncEPG(epgUrl: String) = withContext(Dispatchers.IO) {
+    suspend fun syncEpgUrls(urls: List<String>, force: Boolean = false): Int = withContext(Dispatchers.IO) {
+        val uniqueUrls = urls.flatMap { M3UParser.splitEpgUrls(it) }.distinct()
+        var totalMatched = 0
+        for (url in uniqueUrls) {
+            totalMatched += syncEPG(url, force = force)
+        }
+        // Automatic fallback to built-in DishTV Indian EPG whenever inline/custom URLs yield 0 matched programs
+        if (totalMatched == 0 && !uniqueUrls.contains(DEFAULT_EPG_URL)) {
+            Log.d(TAG, "Custom/M3U EPG yielded 0 programs; falling back to built-in EPG: $DEFAULT_EPG_URL")
+            totalMatched += syncEPG(DEFAULT_EPG_URL, force = force)
+        }
+        totalMatched
+    }
+
+    suspend fun syncEPG(epgUrl: String, force: Boolean = true): Int = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "Starting EPG download & sync from: $epgUrl")
+            val cleanUrl = epgUrl.trim()
+            if (cleanUrl.isEmpty()) return@withContext 0
+
+            val now = System.currentTimeMillis()
+            val lastSync = lastEpgSyncByUrl[cleanUrl] ?: 0L
+            if (!force && (now - lastSync) < 5L * 60_000L && epgDao.getActiveProgramCount(now) > 0) {
+                Log.d(TAG, "Skipping recent EPG URL (synced ${(now - lastSync) / 1000}s ago): $cleanUrl")
+                return@withContext 0
+            }
+
+            Log.d(TAG, "Starting EPG download & sync from: $cleanUrl")
             val request = Request.Builder()
-                .url(epgUrl)
-                .header("User-Agent", "Mozilla/5.0 VIPTV-EPG/1.0")
+                .url(cleanUrl)
+                .header("User-Agent", "OTT Navigator/1.7.1.4 (Linux; Android 11; TV)")
+                .header("Accept", "*/*")
                 .header("Accept-Encoding", "gzip")
                 .build()
 
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
-                Log.w(TAG, "EPG download HTTP error: ${response.code}")
-                return@withContext
+                Log.w(TAG, "EPG download HTTP error (${response.code}) for $cleanUrl")
+                return@withContext 0
             }
 
             val body = response.body
             if (body == null) {
-                Log.w(TAG, "EPG response body is null")
-                return@withContext
+                Log.w(TAG, "EPG response body is null for $cleanUrl")
+                return@withContext 0
             }
 
             val channels = channelDao.getAllChannelsSync()
             if (channels.isEmpty()) {
                 Log.w(TAG, "No channels available in DB for EPG matching.")
-                return@withContext
+                return@withContext 0
             }
 
-            // Stream parse and insert into Room
+            val clearedChannelNumbers = hashSetOf<Int>()
+            var parsedCount = 0
+
+            // Stream parse and replace stale programs cleanly per matched channel
             body.byteStream().use { inputStream ->
-                val count = XMLTVParser.parseStream(inputStream, channels) { batch ->
+                parsedCount = XMLTVParser.parseStream(inputStream, channels) { batch ->
+                    val newNumbersToClear = batch.map { it.channelNumber }.distinct().filter { clearedChannelNumbers.add(it) }
+                    if (newNumbersToClear.isNotEmpty()) {
+                        newNumbersToClear.chunked(200).forEach { chunk ->
+                            epgDao.deleteProgramsForChannelNumbers(chunk)
+                        }
+                    }
                     epgDao.insertPrograms(batch)
                 }
-                Log.d(TAG, "Successfully synced $count EPG programs into DB.")
+                Log.d(TAG, "Successfully synced $parsedCount EPG programs into DB from $cleanUrl")
+            }
+
+            if (parsedCount > 0) {
+                lastEpgSyncByUrl[cleanUrl] = System.currentTimeMillis()
             }
 
             // Purge expired programs older than 6 hours
             val cutoff = System.currentTimeMillis() - (6L * 3600L * 1000L)
             epgDao.deleteOldPrograms(cutoff)
 
+            if (parsedCount > 0) {
+                _epgUpdatedFlow.tryEmit(System.currentTimeMillis())
+            }
+            parsedCount
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing EPG: ${e.message}", e)
+            Log.e(TAG, "Error syncing EPG ($epgUrl): ${e.message}", e)
+            0
         }
     }
 
@@ -529,5 +652,27 @@ class ChannelRepository(
 
     fun setBufferMode(mode: Int) {
         prefs.edit().putInt(KEY_BUFFER_MODE, mode).apply()
+    }
+
+    fun getChannelSortMode(): Int {
+        return prefs.getInt(KEY_CHANNEL_SORT, SORT_PROVIDER)
+    }
+
+    fun setChannelSortMode(mode: Int) {
+        prefs.edit().putInt(KEY_CHANNEL_SORT, mode).apply()
+    }
+
+    fun sortChannels(channels: List<Channel>, mode: Int = getChannelSortMode()): List<Channel> {
+        return when (mode) {
+            SORT_NAME_ASC -> channels.sortedWith(compareBy<Channel> { it.name.lowercase(java.util.Locale.ROOT) }.thenBy { it.channelNumber })
+            SORT_NAME_DESC -> channels.sortedWith(compareByDescending<Channel> { it.name.lowercase(java.util.Locale.ROOT) }.thenBy { it.channelNumber })
+            SORT_NUMBER_ASC -> channels.sortedBy { it.channelNumber }
+            SORT_FAVORITES_FIRST -> channels.sortedWith(
+                compareByDescending<Channel> { it.isFavorite }
+                    .thenBy { it.name.lowercase(java.util.Locale.ROOT) }
+                    .thenBy { it.channelNumber }
+            )
+            else -> channels.sortedWith(compareBy<Channel> { it.providerId }.thenBy { it.orderIndex }.thenBy { it.channelNumber })
+        }
     }
 }
