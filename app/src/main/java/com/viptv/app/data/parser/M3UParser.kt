@@ -29,6 +29,47 @@ object M3UParser {
     private val LICENSE_TYPE_PATTERN = Pattern.compile("license_type\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
     private val LICENSE_KEY_PATTERN = Pattern.compile("license_key\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
+    private val HEADER_PAIR_SPLIT_REGEX = Regex(
+        "&(?=(?i)(?:cookie|http-cookie|user-agent|http-user-agent|referer|referrer|http-referrer|http-referer|origin|http-origin|authorization|host|accept|range|content-type|x-[a-z0-9-]+|[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9-]+)=)"
+    )
+
+    /** Strip only matching outer quotes ("..." or '...') so inline JSON {"keys":[...]} stays intact. */
+    fun unquoteOuter(raw: String): String {
+        val v = raw.trim()
+        if (v.length >= 2 && ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'") && v.endsWith("'")))) {
+            return v.substring(1, v.length - 1).trim()
+        }
+        return v
+    }
+
+    /** Merge multiple Cookie header strings without clobbering earlier cookie pairs. */
+    fun mergeCookies(existing: String?, incoming: String): String {
+        val incClean = incoming.trim()
+        if (incClean.isEmpty()) return existing ?: ""
+        if (existing.isNullOrBlank()) return incClean
+
+        val merged = linkedMapOf<String, String>()
+        for (src in listOf(existing, incClean)) {
+            src.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach { part ->
+                val key = part.substringBefore("=").trim()
+                if (key.isNotEmpty()) merged[key] = part
+            }
+        }
+        return merged.values.joinToString("; ")
+    }
+
+    /** Split pipe/stream header query strings while keeping '&' inside Cookie/User-Agent values intact. */
+    fun splitHeaderPairs(headersPart: String): List<Pair<String, String>> {
+        if (headersPart.isBlank()) return emptyList()
+        return headersPart.split(HEADER_PAIR_SPLIT_REGEX)
+            .mapNotNull { pair ->
+                val eqIdx = pair.indexOf('=')
+                if (eqIdx <= 0) return@mapNotNull null
+                val k = pair.substring(0, eqIdx).trim()
+                val v = unquoteOuter(pair.substring(eqIdx + 1))
+                if (k.isNotEmpty() && v.isNotEmpty()) k to v else null
+            }
+    }
     /** Split comma/semicolon/whitespace separated EPG URLs and keep valid HTTP/HTTPS URLs. */
     fun splitEpgUrls(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
@@ -171,56 +212,62 @@ object M3UParser {
                         if (o.isNotEmpty()) currentOrigin = o
                     }
                 } else if (line.startsWith("#EXTVLCOPT:", ignoreCase = true) || line.startsWith("#KODIPROP:", ignoreCase = true)) {
-                    var ua = extractAttribute(USER_AGENT_PATTERN, line)
-                    if (ua.isNotEmpty()) {
-                        if (ua.startsWith("user-agent ", ignoreCase = true) || ua.startsWith("user-agent:", ignoreCase = true)) {
-                            ua = ua.substring(11).trim()
+                    val payload = line.substringAfter(":").trim()
+                    if (payload.contains("=")) {
+                        val propKey = payload.substringBefore("=").trim().lowercase(java.util.Locale.US)
+                        val propVal = unquoteOuter(payload.substringAfter("="))
+
+                        fun applyHeader(rawKey: String, rawVal: String) {
+                            val cleanVal = unquoteOuter(rawVal)
+                            if (cleanVal.isEmpty()) return
+                            when (rawKey.trim().lowercase(java.util.Locale.US)) {
+                                "cookie", "http-cookie" -> {
+                                    val c = cleanVal.replace(Regex("^(?i)cookie[:\\s]+"), "").trim()
+                                    if (c.isNotEmpty()) currentCookie = mergeCookies(currentCookie, c)
+                                }
+                                "user-agent", "http-user-agent" -> {
+                                    val u = cleanVal.replace(Regex("^(?i)user-agent[:\\s]+"), "").trim()
+                                    if (u.isNotEmpty()) currentUserAgent = u
+                                }
+                                "referer", "referrer", "http-referrer", "http-referer" -> {
+                                    val r = cleanVal.replace(Regex("^(?i)referr?er[:\\s]+"), "").trim()
+                                    if (r.isNotEmpty()) currentReferrer = r
+                                }
+                                "origin", "http-origin" -> {
+                                    val o = cleanVal.replace(Regex("^(?i)origin[:\\s]+"), "").trim()
+                                    if (o.isNotEmpty()) currentOrigin = o
+                                }
+                                else -> currentCustomHeaders[rawKey.trim()] = cleanVal
+                            }
                         }
-                        currentUserAgent = ua
-                    }
-                    var cookie = extractAttribute(COOKIE_PATTERN, line)
-                    if (cookie.isNotEmpty()) {
-                        if (cookie.startsWith("cookie ", ignoreCase = true) || cookie.startsWith("cookie:", ignoreCase = true)) {
-                            cookie = cookie.substring(7).trim()
-                        }
-                        currentCookie = cookie
-                    }
-                    var ref = extractAttribute(REFERRER_PATTERN, line)
-                    if (ref.isNotEmpty()) {
-                        if (ref.startsWith("referer ", ignoreCase = true) || ref.startsWith("referer:", ignoreCase = true)) {
-                            ref = ref.substring(8).trim()
-                        }
-                        currentReferrer = ref
-                    }
-                    var origin = extractAttribute(ORIGIN_PATTERN, line)
-                    if (origin.isNotEmpty()) {
-                        if (origin.startsWith("origin ", ignoreCase = true) || origin.startsWith("origin:", ignoreCase = true)) {
-                            origin = origin.substring(7).trim()
-                        }
-                        currentOrigin = origin
-                    }
-                    val type = extractAttribute(LICENSE_TYPE_PATTERN, line)
-                    if (type.isNotEmpty()) {
-                        currentDrmType = type
-                    }
-                    val keyVal = extractAttribute(LICENSE_KEY_PATTERN, line)
-                    if (keyVal.isNotEmpty()) {
-                        if (keyVal.startsWith("http://", ignoreCase = true) || keyVal.startsWith("https://", ignoreCase = true)) {
-                            currentDrmLicenseUrl = keyVal
-                        } else {
-                            currentDrmKey = keyVal
-                        }
-                    }
-                    val headerVal = extractAttribute(HTTP_HEADER_PATTERN, line)
-                    if (headerVal.isNotEmpty() && headerVal.contains(":")) {
-                        val hKey = headerVal.substringBefore(":").trim()
-                        val hVal = headerVal.substringAfter(":").trim()
-                        when (hKey.lowercase(java.util.Locale.US)) {
-                            "cookie" -> currentCookie = hVal
-                            "user-agent" -> currentUserAgent = hVal
-                            "referer", "referrer" -> currentReferrer = hVal
-                            "origin" -> currentOrigin = hVal
-                            else -> currentCustomHeaders[hKey] = hVal
+
+                        when {
+                            propKey == "inputstream.adaptive.license_type" || propKey == "license_type" -> {
+                                if (propVal.isNotEmpty()) currentDrmType = propVal
+                            }
+                            propKey == "inputstream.adaptive.license_key" || propKey == "license_key" -> {
+                                if (propVal.isNotEmpty()) {
+                                    if (propVal.startsWith("http://", ignoreCase = true) || propVal.startsWith("https://", ignoreCase = true)) {
+                                        currentDrmLicenseUrl = propVal
+                                    } else {
+                                        currentDrmKey = propVal
+                                    }
+                                }
+                            }
+                            propKey == "inputstream.adaptive.stream_headers" ||
+                                propKey == "inputstream.adaptive.manifest_headers" ||
+                                propKey == "stream_headers" ||
+                                propKey == "manifest_headers" -> {
+                                for ((hk, hv) in splitHeaderPairs(propVal)) {
+                                    applyHeader(hk, hv)
+                                }
+                            }
+                            propKey == "http-header" -> {
+                                if (propVal.contains(":")) {
+                                    applyHeader(propVal.substringBefore(":"), propVal.substringAfter(":"))
+                                }
+                            }
+                            else -> applyHeader(propKey, propVal)
                         }
                     }
                 } else if (!line.startsWith("#")) {

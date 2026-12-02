@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.viptv.app.data.model.Channel
+import com.viptv.app.data.parser.M3UParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -490,28 +491,23 @@ class TVPlayerManager(private val context: Context) {
             val headersPart = url.substring(foundIdx + foundDelim.length)
             url = url.substring(0, foundIdx)
 
-            val pairs = headersPart.split("&")
-            for (pair in pairs) {
-                if (pair.contains("=")) {
-                    val eqIdx = pair.indexOf("=")
-                    val key = pair.substring(0, eqIdx).trim()
-                    val value = pair.substring(eqIdx + 1).trim()
-                    val lowerKey = key.lowercase(java.util.Locale.US)
-                    if (lowerKey == "cookie" || lowerKey == "http-cookie" || lowerKey == "%7c" || lowerKey == "|") {
-                        cookie = if (cookie.isNullOrEmpty()) value else "$cookie; $value"
-                    } else if (lowerKey == "user-agent" || lowerKey == "http-user-agent") {
-                        var cleanUa = value
-                        if (cleanUa.startsWith("user-agent ", ignoreCase = true) || cleanUa.startsWith("user-agent:", ignoreCase = true)) {
-                            cleanUa = cleanUa.substring(11).trim()
-                        }
-                        headers["User-Agent"] = cleanUa
-                    } else if (lowerKey == "referer" || lowerKey == "http-referrer") {
-                        headers["Referer"] = value
-                    } else if (lowerKey == "origin" || lowerKey == "http-origin") {
-                        headers["Origin"] = value
-                    } else if (key.isNotEmpty() && value.isNotEmpty()) {
-                        headers[key] = value
+            for ((key, value) in M3UParser.splitHeaderPairs(headersPart)) {
+                val lowerKey = key.lowercase(java.util.Locale.US)
+                if (lowerKey == "cookie" || lowerKey == "http-cookie" || lowerKey == "%7c" || lowerKey == "|") {
+                    val cleanCookie = value.replace(Regex("^(?i)cookie[:\\s]+"), "").trim()
+                    cookie = M3UParser.mergeCookies(cookie, cleanCookie)
+                } else if (lowerKey == "user-agent" || lowerKey == "http-user-agent") {
+                    var cleanUa = value
+                    if (cleanUa.startsWith("user-agent ", ignoreCase = true) || cleanUa.startsWith("user-agent:", ignoreCase = true)) {
+                        cleanUa = cleanUa.substring(11).trim()
                     }
+                    headers["User-Agent"] = cleanUa
+                } else if (lowerKey == "referer" || lowerKey == "referrer" || lowerKey == "http-referrer" || lowerKey == "http-referer") {
+                    headers["Referer"] = value
+                } else if (lowerKey == "origin" || lowerKey == "http-origin") {
+                    headers["Origin"] = value
+                } else if (key.isNotEmpty() && value.isNotEmpty()) {
+                    headers[key] = value
                 }
             }
         }
@@ -626,12 +622,12 @@ class TVPlayerManager(private val context: Context) {
         }
     }
 
-    private fun hexToClearKeyJson(hexPair: String): String? {
-        val parts = hexPair.trim().split(":")
-        if (parts.size != 2) return null
-        val kidHex = parts[0].trim().replace("-", "")
-        val keyHex = parts[1].trim().replace("-", "")
-        if (kidHex.length != 32 || keyHex.length != 32) return null
+    private fun hexToClearKeyJson(rawInput: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("{") && trimmed.contains("\"keys\"")) {
+            return trimmed
+        }
 
         fun hexToBytes(hex: String): ByteArray {
             val len = hex.length
@@ -645,14 +641,25 @@ class TVPlayerManager(private val context: Context) {
         }
 
         return try {
-            val kidBytes = hexToBytes(kidHex)
-            val keyBytes = hexToBytes(keyHex)
+            val flags = android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+            val keyEntries = mutableListOf<String>()
+            val pairs = trimmed.split(',', ';', ' ', '\t', '\n', '\r')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
 
-            val kidB64 = android.util.Base64.encodeToString(kidBytes, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-            val keyB64 = android.util.Base64.encodeToString(keyBytes, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+            for (pair in pairs) {
+                val parts = pair.split(":")
+                if (parts.size != 2) continue
+                val kidHex = parts[0].trim().replace("-", "")
+                val keyHex = parts[1].trim().replace("-", "")
+                if (kidHex.length != 32 || keyHex.length != 32) continue
+                val kidB64 = android.util.Base64.encodeToString(hexToBytes(kidHex), flags)
+                val keyB64 = android.util.Base64.encodeToString(hexToBytes(keyHex), flags)
+                keyEntries.add("""{"kty":"oct","k":"$keyB64","kid":"$kidB64"}""")
+            }
 
-            """{"keys":[{"kty":"oct","k":"$keyB64","kid":"$kidB64"}],"type":"temporary"}"""
-        } catch (e: Exception) {
+            if (keyEntries.isEmpty()) null else """{"keys":[${keyEntries.joinToString(",")}],"type":"temporary"}"""
+        } catch (_: Exception) {
             null
         }
     }

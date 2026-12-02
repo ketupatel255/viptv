@@ -1,8 +1,8 @@
 {
-  "versionCode": 11,
-  "versionName": "1.1.0",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.1.0.apk",
+  "versionCode": 12,
+  "versionName": "1.1.1",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.1.1.apk",
   "releaseDate": "2026-12-03",
-  "releaseNotes": "• Unified Frosted Glass Menu Theme matching the transparent Guide across Settings, Playlists & Providers, Manage Categories, Add/Edit Provider, Exit, Update, and About\n• Live background video visibility & smooth Android 12+ RenderEffect frosted blur behind menus\n• Upgraded button focus contrast with glowing cyan borders and crisp white focus labels",
+  "releaseNotes": "• Upgraded #KODIPROP and #EXTVLCOPT M3U header support: inline ClearKey JSON, multi-key ClearKey pairs, stream_headers/manifest_headers, merged multi-cookie lines, and safe '&' preservation inside Cookie & User-Agent values\n• Unified Frosted Glass Menu Theme & category-locked zapping",
   "mandatory": false
 }
