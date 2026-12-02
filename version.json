@@ -1,8 +1,8 @@
 {
-  "versionCode": 9,
-  "versionName": "1.0.8",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.8.apk",
-  "releaseDate": "2026-12-02",
-  "releaseNotes": "• Added Manage Categories screen in Settings to hide or show unwanted channel groups (Adult, foreign, unused) from Quick Guide & Zapping\n• One-click Show All restore button & live channel visibility counter\n• Strict Android TV remote D-pad focus isolation inside Manage Categories overlay",
+  "versionCode": 10,
+  "versionName": "1.0.9",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.9.apk",
+  "releaseDate": "2026-12-03",
+  "releaseNotes": "• Sticky Category selection in Quick Guide: choosing All keeps Guide in All and zapping goes channel-by-channel across all channels\n• Category-Locked CH+/CH- Zapping: selecting a specific category (e.g. News, Sports, Favorites) locks UP/DOWN & Guide to channels inside that category only\n• Persists active selected category across app restarts",
   "mandatory": false
 }

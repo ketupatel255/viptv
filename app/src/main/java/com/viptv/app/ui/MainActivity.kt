@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var guideEpgJob: Job? = null
 
     private var currentCategory = "All"
+    private var browsingCategory = "All"
     private var isSplashShowing = true
     private var isDrawerOpen = false
     private var isExitDialogShown = false
@@ -104,6 +105,8 @@ class MainActivity : AppCompatActivity() {
 
         val app = application as VIPTVApplication
         repository = app.channelRepository
+        currentCategory = repository.getActiveCategory()
+        browsingCategory = currentCategory
         playerManager = TVPlayerManager(this)
         updateManager = OTAUpdateManager(this)
 
@@ -188,9 +191,9 @@ class MainActivity : AppCompatActivity() {
             if (currentChannel == null) {
                 val lastNum = repository.getLastChannelNumber()
                 val target = allChannelsList.find { it.channelNumber == lastNum } ?: allChannelsList.first()
-                currentCategory = target.group.ifEmpty { "All" }
                 tuneToChannel(target)
             }
+            validateActiveCategory()
             filterChannelsByCategory(currentCategory)
         } else {
             showNoChannelsOverlay()
@@ -268,6 +271,9 @@ class MainActivity : AppCompatActivity() {
         // Right Column: Quick Channels RecyclerView
         quickChannelAdapter = QuickChannelAdapter(
             onChannelClick = { channel ->
+                if (browsingCategory != CATEGORY_SETTINGS) {
+                    setActiveCategory(browsingCategory)
+                }
                 tuneToChannel(channel)
                 closeQuickGuide()
             },
@@ -294,7 +300,7 @@ class MainActivity : AppCompatActivity() {
 
         // Glass Guide Filter Pill (Image 2 style)
         binding.btnGuideFilterPill.setOnClickListener {
-            currentCategory = "All"
+            setActiveCategory("All")
             filterChannelsByCategory("All")
             categoryTabAdapter?.setSelectedCategory("All")
             binding.rvQuickChannels.requestFocus()
@@ -1195,7 +1201,6 @@ class MainActivity : AppCompatActivity() {
                                 if (currentChannel == null) {
                                     val lastNum = repository.getLastChannelNumber()
                                     val target = channels.find { it.channelNumber == lastNum } ?: channels.first()
-                                    currentCategory = target.group.ifEmpty { "All" }
                                     tuneToChannel(target)
                                 } else {
                                     val cur = currentChannel!!
@@ -1209,9 +1214,7 @@ class MainActivity : AppCompatActivity() {
                                         tuneToChannel(channels.first())
                                     }
                                 }
-                                if (currentCategory != "All" && currentCategory != "Favorites" && repository.isCategoryHidden(currentCategory)) {
-                                    currentCategory = "All"
-                                }
+                                validateActiveCategory()
                                 filterChannelsByCategory(currentCategory)
                             }
                         } else {
@@ -1285,7 +1288,7 @@ class MainActivity : AppCompatActivity() {
                 selectedIndex = 0,
                 onCategoryFocused = { item ->
                     if (item.name != CATEGORY_SETTINGS) {
-                        currentCategory = item.name
+                        browsingCategory = item.name
                         filterChannelsByCategory(item.name)
                     }
                 },
@@ -1293,6 +1296,7 @@ class MainActivity : AppCompatActivity() {
                     if (item.name == CATEGORY_SETTINGS) {
                         showSettingsDialog()
                     } else {
+                        setActiveCategory(item.name)
                         // Focus channels list on the right
                         val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
                         binding.rvQuickChannels.scrollToPosition(targetIdx)
@@ -1316,13 +1320,31 @@ class MainActivity : AppCompatActivity() {
         return epgTimeFormat.format(Date(timeMillis)).lowercase(Locale.US)
     }
 
-    private fun filterChannelsByCategory(category: String) {
-        val filtered = when (category) {
+    private fun setActiveCategory(category: String) {
+        val clean = category.trim().ifEmpty { "All" }
+        currentCategory = clean
+        browsingCategory = clean
+        repository.setActiveCategory(clean)
+    }
+
+    private fun validateActiveCategory() {
+        if (currentCategory == "All" || currentCategory == "Favorites") return
+        if (repository.isCategoryHidden(currentCategory) || getChannelsForCategory(currentCategory).isEmpty()) {
+            setActiveCategory("All")
+        }
+    }
+
+    private fun getChannelsForCategory(category: String): List<Channel> {
+        return when (category) {
             "All" -> allChannelsList
             "Favorites" -> allChannelsList.filter { it.isFavorite }
             CATEGORY_SETTINGS -> emptyList()
             else -> allChannelsList.filter { it.group.equals(category, ignoreCase = true) }
         }
+    }
+
+    private fun filterChannelsByCategory(category: String) {
+        val filtered = getChannelsForCategory(category)
         filteredChannelsList = filtered
         quickChannelAdapter.submitList(filtered)
         binding.tvActiveCategoryTitle.text = "${category.uppercase()} (${filtered.size})"
@@ -1338,7 +1360,6 @@ class MainActivity : AppCompatActivity() {
             previousChannelNumber = old.channelNumber
         }
         currentChannel = channel
-        currentCategory = channel.group.ifEmpty { "All" }
         repository.saveCurrentChannelNumber(channel.channelNumber)
 
         binding.flNoSignalOverlay.visibility = View.GONE
@@ -1485,6 +1506,10 @@ class MainActivity : AppCompatActivity() {
         if (targetNumber != null) {
             val foundChannel = allChannelsList.find { it.channelNumber == targetNumber }
             if (foundChannel != null) {
+                val inCurrentCat = getChannelsForCategory(currentCategory).any { it.id == foundChannel.id }
+                if (!inCurrentCat && currentCategory != "All") {
+                    setActiveCategory(foundChannel.group.ifEmpty { "All" })
+                }
                 tuneToChannel(foundChannel)
             } else {
                 Toast.makeText(this, "Channel $targetNumber Not Found", Toast.LENGTH_SHORT).show()
@@ -1492,22 +1517,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Channel Zapping (Next / Previous)
+    // Channel Zapping (Next / Previous within Active Category: All, Favorites, or chosen Group!)
     private fun zapChannel(next: Boolean) {
-        if (allChannelsList.isEmpty()) return
+        val zapList = getChannelsForCategory(currentCategory).ifEmpty { allChannelsList }
+        if (zapList.isEmpty()) return
 
         val current = currentChannel
-        val currentIndex = allChannelsList.indexOf(current)
-        val newIndex = if (next) {
-            if (currentIndex + 1 < allChannelsList.size) currentIndex + 1 else 0
+        val currentIndex = zapList.indexOf(current).let { idx ->
+            if (idx != -1) idx else zapList.indexOfFirst { it.id == current?.id }
+        }
+        val newIndex = if (currentIndex == -1) {
+            0
+        } else if (next) {
+            if (currentIndex + 1 < zapList.size) currentIndex + 1 else 0
         } else {
-            if (currentIndex - 1 >= 0) currentIndex - 1 else allChannelsList.size - 1
+            if (currentIndex - 1 >= 0) currentIndex - 1 else zapList.size - 1
         }
 
-        tuneToChannel(allChannelsList[newIndex])
+        tuneToChannel(zapList[newIndex])
     }
 
-    // Open Quick Guide with Active Category & Channel Highlighted!
+    // Open Quick Guide preserving user's selected Category ("All", "Favorites", or specific group)
     private fun openQuickGuide() {
         if (isSettingsDialogShown) hideSettingsDialog()
         if (isExitDialogShown) hideExitDialog()
@@ -1522,18 +1552,20 @@ class MainActivity : AppCompatActivity() {
             animate().translationX(0f).setDuration(180).start()
         }
 
-        // 1. Remember and select the currently playing channel's category!
-        val activeGroup = currentChannel?.group?.ifEmpty { "All" } ?: "All"
-        currentCategory = activeGroup
-        filterChannelsByCategory(activeGroup)
-        categoryTabAdapter?.setSelectedCategory(activeGroup)
+        // 1. Restore sticky user-selected category (All, Favorites, News, etc.)
+        validateActiveCategory()
+        browsingCategory = currentCategory
+        filterChannelsByCategory(currentCategory)
+        categoryTabAdapter?.setSelectedCategory(currentCategory)
 
         // 2. Scroll the active category on the left
         val catIdx = categoryTabAdapter?.getSelectedIndex() ?: 0
         binding.rvCategoryTabs.scrollToPosition(catIdx)
 
         // 3. Focus and scroll to the currently playing channel in the right list!
-        val targetIdx = currentChannel?.let { filteredChannelsList.indexOf(it) }?.takeIf { it != -1 } ?: 0
+        val targetIdx = currentChannel?.let { cur ->
+            filteredChannelsList.indexOfFirst { it.id == cur.id || it.channelNumber == cur.channelNumber }
+        }?.takeIf { it != -1 } ?: 0
         binding.rvQuickChannels.scrollToPosition(targetIdx)
         binding.rvQuickChannels.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
@@ -1546,6 +1578,9 @@ class MainActivity : AppCompatActivity() {
     private fun closeQuickGuide() {
         if (!isDrawerOpen) return
         isDrawerOpen = false
+        browsingCategory = currentCategory
+        filterChannelsByCategory(currentCategory)
+        categoryTabAdapter?.setSelectedCategory(currentCategory)
         syncFocusIsolation()
         binding.llQuickGuideDrawer.animate()
             .translationX(-binding.llQuickGuideDrawer.width.toFloat())

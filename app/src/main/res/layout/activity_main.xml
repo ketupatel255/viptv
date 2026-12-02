@@ -1334,7 +1334,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="VIPTV v1.0.8 • Developed by Ketu Tech"
+                    android:text="VIPTV v1.0.9 • Developed by Ketu Tech"
                     android:textColor="#9900E5FF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -2201,7 +2201,7 @@
                     android:id="@+id/tvAboutVersion"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="v1.0.8 (Official Release)"
+                    android:text="v1.0.9 (Official Release)"
                     android:textColor="@color/white"
                     android:textSize="14sp"
                     android:textStyle="bold" />

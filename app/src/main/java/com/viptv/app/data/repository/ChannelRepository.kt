@@ -84,6 +84,7 @@ class ChannelRepository(
         private const val KEY_BUFFER_MODE = "key_buffer_mode"
         private const val KEY_CHANNEL_SORT = "key_channel_sort"
         private const val KEY_HIDDEN_CATEGORIES = "key_hidden_categories"
+        private const val KEY_ACTIVE_CATEGORY = "key_active_category"
         private const val KEY_EPG_URL = "key_epg_url"
 
         const val SORT_PROVIDER = 0
@@ -712,5 +713,14 @@ class ChannelRepository(
         val hidden = getHiddenCategories()
         if (hidden.isEmpty()) return channels
         return channels.filterNot { hidden.contains(it.group.trim().lowercase(java.util.Locale.ROOT)) }
+    }
+
+    fun getActiveCategory(): String {
+        return prefs.getString(KEY_ACTIVE_CATEGORY, "All")?.trim()?.ifEmpty { "All" } ?: "All"
+    }
+
+    fun setActiveCategory(category: String) {
+        val clean = category.trim().ifEmpty { "All" }
+        prefs.edit().putString(KEY_ACTIVE_CATEGORY, clean).apply()
     }
 }
