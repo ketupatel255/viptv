@@ -1,8 +1,8 @@
 {
-  "versionCode": 8,
-  "versionName": "1.0.7",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.7.apk",
+  "versionCode": 9,
+  "versionName": "1.0.8",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.8.apk",
   "releaseDate": "2026-12-02",
-  "releaseNotes": "• Automatic EPG extraction & live sync directly from M3U headers (x-tvg-url / url-tvg / multi-URLs)\n• Upgraded XMLTV parser matching by tvg-id, tvg-name, display-names, aliases & all timezone formats\n• OTT Navigator-style Channel Sort Order in Settings (Provider Order / A to Z / Z to A / Number / Favorites First)\n• Improved Android TV Box remote focus isolation & compact Guide layout",
+  "releaseNotes": "• Added Manage Categories screen in Settings to hide or show unwanted channel groups (Adult, foreign, unused) from Quick Guide & Zapping\n• One-click Show All restore button & live channel visibility counter\n• Strict Android TV remote D-pad focus isolation inside Manage Categories overlay",
   "mandatory": false
 }

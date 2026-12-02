@@ -31,6 +31,8 @@ import com.viptv.app.databinding.ActivityMainBinding
 import com.viptv.app.player.TVPlayerManager
 import com.viptv.app.ui.adapter.CategoryItem
 import com.viptv.app.ui.adapter.CategoryTabAdapter
+import com.viptv.app.ui.adapter.ManageCategoryAdapter
+import com.viptv.app.ui.adapter.ManageCategoryItem
 import com.viptv.app.ui.adapter.ProviderAdapter
 import com.viptv.app.ui.adapter.QuickChannelAdapter
 import com.viptv.app.update.OTAUpdateManager
@@ -64,7 +66,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var quickChannelAdapter: QuickChannelAdapter
     private var categoryTabAdapter: CategoryTabAdapter? = null
     private lateinit var providerAdapter: ProviderAdapter
+    private lateinit var manageCategoryAdapter: ManageCategoryAdapter
 
+    private var rawChannelsList: List<Channel> = emptyList()
     private var allChannelsList: List<Channel> = emptyList()
     private var filteredChannelsList: List<Channel> = emptyList()
     private var currentChannel: Channel? = null
@@ -80,6 +84,7 @@ class MainActivity : AppCompatActivity() {
     private var isExitDialogShown = false
     private var isSettingsDialogShown = false
     private var isProvidersOverlayShown = false
+    private var isCategoriesOverlayShown = false
     private var isAddEditOverlayShown = false
     private var isAboutOverlayShown = false
     private var editingProvider: Provider? = null
@@ -107,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         initExitDialog()
         initSettingsDialog()
         initProvidersDialog()
+        initCategoriesDialog()
         initUpdateDialog()
         setupBackPressHandler()
         observeData()
@@ -209,6 +215,7 @@ class MainActivity : AppCompatActivity() {
             isSplashShowing -> binding.flSplashOverlay
             isAboutOverlayShown -> binding.flAboutOverlay
             isAddEditOverlayShown -> binding.flAddEditProviderOverlay
+            isCategoriesOverlayShown -> binding.flCategoriesOverlay
             isProvidersOverlayShown -> binding.flProvidersOverlay
             isUpdateDialogShown -> binding.flUpdateDialogOverlay
             isExitDialogShown -> binding.flExitDialogOverlay
@@ -222,6 +229,7 @@ class MainActivity : AppCompatActivity() {
             binding.llQuickGuideDrawer,
             binding.flSettingsOverlay,
             binding.flProvidersOverlay,
+            binding.flCategoriesOverlay,
             binding.flAddEditProviderOverlay,
             binding.flExitDialogOverlay,
             binding.flUpdateDialogOverlay,
@@ -387,6 +395,11 @@ class MainActivity : AppCompatActivity() {
             showSettingsDialog()
             return
         }
+        if (isCategoriesOverlayShown) {
+            hideCategoriesDialog()
+            showSettingsDialog()
+            return
+        }
         if (isUpdateDialogShown) {
             if (activeUpdateInfo?.mandatory != true) {
                 hideUpdateDialog()
@@ -512,9 +525,8 @@ class MainActivity : AppCompatActivity() {
             val currentMode = repository.getChannelSortMode()
             val nextMode = (currentMode + 1) % 5
             repository.setChannelSortMode(nextMode)
-            allChannelsList = repository.sortChannels(allChannelsList, nextMode)
-            buildCategories(allChannelsList)
-            filterChannelsByCategory(currentCategory)
+            rawChannelsList = repository.sortChannels(rawChannelsList, nextMode)
+            applyCategoryVisibilityAndRefresh()
             updateSettingsUI()
             val names = arrayOf(
                 "Provider Order",
@@ -524,6 +536,12 @@ class MainActivity : AppCompatActivity() {
                 "Favorites First"
             )
             Toast.makeText(this, "Channel Sort: ${names[nextMode]}", Toast.LENGTH_SHORT).show()
+        }
+
+        // 4c. Manage Categories (Hide / Show Unwanted Groups)
+        binding.btnSettingManageCategories.setOnClickListener {
+            hideSettingsDialog()
+            showCategoriesDialog()
         }
 
         // 5. Manage Playlists & Providers (OTT Navigator Style)
@@ -603,6 +621,15 @@ class MainActivity : AppCompatActivity() {
         )
         binding.btnSettingChannelSort.text = sortNames.getOrElse(repository.getChannelSortMode()) { "Provider Order" }
 
+        val distinctCats = rawChannelsList.map { it.group }.filter { it.isNotEmpty() }.distinct()
+        val hiddenCount = distinctCats.count { repository.isCategoryHidden(it) }
+        val visibleCatsCount = (distinctCats.size - hiddenCount).coerceAtLeast(0)
+        binding.btnSettingManageCategories.text = when {
+            distinctCats.isEmpty() -> "👁️ All Visible"
+            hiddenCount > 0 -> "👁️ $visibleCatsCount ($hiddenCount Hidden)"
+            else -> "👁️ All Visible (${distinctCats.size})"
+        }
+
         if (::updateManager.isInitialized) {
             val (vName, _) = updateManager.getCurrentAppVersion()
             binding.tvDeveloperCredit.text = "VIPTV v$vName • Developed by Ketu Tech"
@@ -671,6 +698,114 @@ class MainActivity : AppCompatActivity() {
                 binding.flSettingsOverlay.visibility = View.GONE
             }
             .start()
+    }
+
+    // --- Category Visibility Manager (Hide / Show Unwanted Groups) ---
+
+    private fun initCategoriesDialog() {
+        manageCategoryAdapter = ManageCategoryAdapter { item ->
+            toggleCategoryVisibility(item)
+        }
+        binding.rvManageCategories.apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            itemAnimator = null
+            adapter = manageCategoryAdapter
+        }
+
+        binding.btnShowAllCategories.setOnClickListener {
+            repository.showAllCategories()
+            refreshManageCategoriesList()
+            applyCategoryVisibilityAndRefresh()
+            Toast.makeText(this, "All categories visible in Guide", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnCloseCategories.setOnClickListener {
+            hideCategoriesDialog()
+            showSettingsDialog()
+        }
+    }
+
+    private fun showCategoriesDialog() {
+        if (isDrawerOpen) closeQuickGuide()
+        if (isExitDialogShown) hideExitDialog()
+        if (isSettingsDialogShown) hideSettingsDialog()
+        if (isUpdateDialogShown) hideUpdateDialog()
+
+        isCategoriesOverlayShown = true
+        syncFocusIsolation()
+        refreshManageCategoriesList()
+
+        binding.flCategoriesOverlay.apply {
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate().alpha(1f).setDuration(160).start()
+        }
+        binding.rvManageCategories.postDelayed({
+            val firstVh = binding.rvManageCategories.findViewHolderForAdapterPosition(0)
+            firstVh?.itemView?.requestFocus() ?: binding.btnShowAllCategories.requestFocus()
+        }, 120)
+    }
+
+    private fun hideCategoriesDialog() {
+        if (!isCategoriesOverlayShown) return
+        isCategoriesOverlayShown = false
+        syncFocusIsolation()
+        binding.flCategoriesOverlay.animate()
+            .alpha(0f)
+            .setDuration(140)
+            .withEndAction {
+                binding.flCategoriesOverlay.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun refreshManageCategoriesList() {
+        val grouped = rawChannelsList
+            .map { it.group.trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+
+        val items = grouped.keys
+            .sortedBy { it.lowercase(Locale.ROOT) }
+            .map { name ->
+                ManageCategoryItem(
+                    name = name,
+                    channelCount = grouped[name] ?: 0,
+                    isHidden = repository.isCategoryHidden(name)
+                )
+            }
+        manageCategoryAdapter.submitList(items)
+
+        val hiddenCount = items.count { it.isHidden }
+        val visibleCount = items.size - hiddenCount
+        binding.tvCategoriesSummary.text =
+            "${items.size} Categories Total • $visibleCount Visible • $hiddenCount Hidden  (Press [OK] to Toggle)"
+    }
+
+    private fun toggleCategoryVisibility(item: ManageCategoryItem) {
+        val nextHidden = !item.isHidden
+        repository.setCategoryHidden(item.name, nextHidden)
+        refreshManageCategoriesList()
+        applyCategoryVisibilityAndRefresh()
+        Toast.makeText(
+            this,
+            if (nextHidden) "Hidden from Guide: ${item.name}" else "Visible in Guide: ${item.name}",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun applyCategoryVisibilityAndRefresh() {
+        val visible = repository.getVisibleChannels(rawChannelsList)
+        allChannelsList = visible
+        binding.tvTotalChannelsBadge.text = "${visible.size} CH"
+        buildCategories(visible)
+
+        if (currentCategory != "All" && currentCategory != "Favorites" && repository.isCategoryHidden(currentCategory)) {
+            currentCategory = "All"
+        }
+        filterChannelsByCategory(currentCategory)
+        updateSettingsUI()
     }
 
     // --- Provider Management (OTT Navigator Style) ---
@@ -1038,16 +1173,24 @@ class MainActivity : AppCompatActivity() {
                 // Collect All Channels from Active Providers
                 launch {
                     repository.allChannels.collectLatest { rawChannels ->
-                        val channels = repository.sortChannels(rawChannels)
+                        val sorted = repository.sortChannels(rawChannels)
+                        rawChannelsList = sorted
+                        val channels = repository.getVisibleChannels(sorted)
                         allChannelsList = channels
                         binding.tvTotalChannelsBadge.text = "${channels.size} CH"
+                        if (isCategoriesOverlayShown) {
+                            refreshManageCategoriesList()
+                        }
+                        if (isSettingsDialogShown) {
+                            updateSettingsUI()
+                        }
 
-                        if (channels.isNotEmpty()) {
+                        if (sorted.isNotEmpty()) {
                             binding.flNoSignalOverlay.visibility = View.GONE
                             binding.btnErrorOpenSettings.visibility = View.GONE
                             buildCategories(channels)
 
-                            if (!isSplashShowing) {
+                            if (!isSplashShowing && channels.isNotEmpty()) {
                                 // If not currently playing, tune to last watched channel
                                 if (currentChannel == null) {
                                     val lastNum = repository.getLastChannelNumber()
@@ -1062,9 +1205,12 @@ class MainActivity : AppCompatActivity() {
                                     if (matching != null) {
                                         currentChannel = matching
                                     } else {
-                                        // Provider was disabled or channel removed; switch to first available channel
+                                        // Category hidden or channel removed; switch to first visible channel
                                         tuneToChannel(channels.first())
                                     }
+                                }
+                                if (currentCategory != "All" && currentCategory != "Favorites" && repository.isCategoryHidden(currentCategory)) {
+                                    currentCategory = "All"
                                 }
                                 filterChannelsByCategory(currentCategory)
                             }
@@ -1495,6 +1641,16 @@ class MainActivity : AppCompatActivity() {
                 val focused = currentFocus
                 if (focused == null || !isViewInHierarchy(focused, binding.flProvidersOverlay)) {
                     binding.btnAddProvider.requestFocus()
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
+            if (isCategoriesOverlayShown) {
+                val focused = currentFocus
+                if (focused == null || !isViewInHierarchy(focused, binding.flCategoriesOverlay)) {
+                    val firstVh = binding.rvManageCategories.findViewHolderForAdapterPosition(0)
+                    firstVh?.itemView?.requestFocus() ?: binding.btnShowAllCategories.requestFocus()
+                    return true
                 }
                 return super.dispatchKeyEvent(event)
             }

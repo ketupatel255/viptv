@@ -1067,6 +1067,54 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
+                    <!-- Option: Manage & Hide Unwanted Categories -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_glass_channel_item"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="18dp"
+                        android:paddingVertical="12dp"
+                        android:layout_marginBottom="8dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Manage Categories"
+                                android:textColor="@color/white"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="Show or hide unwanted channel groups (Adult, foreign, unused) from Guide &amp; Zapping"
+                                android:textColor="#80FFFFFF"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnSettingManageCategories"
+                            android:layout_width="180dp"
+                            android:layout_height="40dp"
+                            android:background="@drawable/bg_settings_btn_selector"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:text="👁️ All Visible"
+                            android:textAllCaps="false"
+                            android:textColor="@color/stb_text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
                     <!-- Option 5: Manage Playlists & Providers -->
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1286,7 +1334,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="VIPTV v1.0.7 • Developed by Ketu Tech"
+                    android:text="VIPTV v1.0.8 • Developed by Ketu Tech"
                     android:textColor="#9900E5FF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -1423,6 +1471,133 @@
                     android:focusable="true"
                     android:nextFocusDown="@+id/btnCloseProviders"
                     android:nextFocusUp="@+id/rvProviders"
+                    android:text="◄ Back to Settings"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </FrameLayout>
+
+    <!-- 6b. Category Visibility Manager Overlay (Hide / Show Unwanted Groups) -->
+    <FrameLayout
+        android:id="@+id/flCategoriesOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF070B16"
+        android:clickable="true"
+        android:focusable="false"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="850dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="28dp">
+
+            <!-- Header -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:adjustViewBounds="true"
+                    android:maxWidth="76dp"
+                    android:src="@drawable/logo_viptv" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Manage Categories"
+                        android:textColor="@color/stb_cyan"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvCategoriesSummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Press [OK] on any category to Show or Hide it from Guide &amp; Zapping"
+                        android:textColor="#90FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnShowAllCategories"
+                    android:layout_width="170dp"
+                    android:layout_height="42dp"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:nextFocusDown="@+id/rvManageCategories"
+                    android:nextFocusUp="@+id/btnShowAllCategories"
+                    android:text="👁️ Show All"
+                    android:textAllCaps="false"
+                    android:textColor="@color/stb_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="12dp"
+                android:background="#2E3B55" />
+
+            <!-- Category Visibility List -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvManageCategories"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="true"
+                android:descendantFocusability="afterDescendants"
+                android:nextFocusDown="@+id/btnCloseCategories"
+                android:nextFocusUp="@+id/btnShowAllCategories"
+                android:paddingVertical="4dp" />
+
+            <!-- Bottom Navigation Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="[▲ / ▼] Scroll  |  [OK] Show / Hide  |  [BACK] Settings"
+                    android:textColor="#70FFFFFF"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnCloseCategories"
+                    android:layout_width="170dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_dialog_btn_selector"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:nextFocusDown="@+id/btnCloseCategories"
+                    android:nextFocusUp="@+id/rvManageCategories"
                     android:text="◄ Back to Settings"
                     android:textAllCaps="false"
                     android:textColor="@color/stb_text_primary"
@@ -2026,7 +2201,7 @@
                     android:id="@+id/tvAboutVersion"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="v1.0.7 (Official Release)"
+                    android:text="v1.0.8 (Official Release)"
                     android:textColor="@color/white"
                     android:textSize="14sp"
                     android:textStyle="bold" />

@@ -83,6 +83,7 @@ class ChannelRepository(
         private const val KEY_VIDEO_QUALITY = "key_video_quality"
         private const val KEY_BUFFER_MODE = "key_buffer_mode"
         private const val KEY_CHANNEL_SORT = "key_channel_sort"
+        private const val KEY_HIDDEN_CATEGORIES = "key_hidden_categories"
         private const val KEY_EPG_URL = "key_epg_url"
 
         const val SORT_PROVIDER = 0
@@ -674,5 +675,42 @@ class ChannelRepository(
             )
             else -> channels.sortedWith(compareBy<Channel> { it.providerId }.thenBy { it.orderIndex }.thenBy { it.channelNumber })
         }
+    }
+
+    // --- Category Visibility (Hide / Show Unwanted Groups) ---
+
+    fun getHiddenCategories(): Set<String> {
+        val saved = prefs.getStringSet(KEY_HIDDEN_CATEGORIES, emptySet()) ?: emptySet()
+        return saved.map { it.trim().lowercase(java.util.Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    fun isCategoryHidden(categoryName: String): Boolean {
+        val norm = categoryName.trim().lowercase(java.util.Locale.ROOT)
+        if (norm.isEmpty()) return false
+        return getHiddenCategories().contains(norm)
+    }
+
+    fun setCategoryHidden(categoryName: String, hidden: Boolean) {
+        val norm = categoryName.trim().lowercase(java.util.Locale.ROOT)
+        if (norm.isEmpty()) return
+        val next = getHiddenCategories().toMutableSet()
+        if (hidden) {
+            next.add(norm)
+        } else {
+            next.remove(norm)
+        }
+        prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, next).apply()
+    }
+
+    fun showAllCategories() {
+        prefs.edit().remove(KEY_HIDDEN_CATEGORIES).apply()
+    }
+
+    fun getVisibleChannels(channels: List<Channel>): List<Channel> {
+        val hidden = getHiddenCategories()
+        if (hidden.isEmpty()) return channels
+        return channels.filterNot { hidden.contains(it.group.trim().lowercase(java.util.Locale.ROOT)) }
     }
 }
