@@ -96,7 +96,7 @@
             android:focusable="true"
             android:text="ENABLED"
             android:textAllCaps="false"
-            android:textColor="@color/stb_cyan"
+            android:textColor="@color/selector_glass_btn_text"
             android:textSize="12sp"
             android:textStyle="bold" />
 

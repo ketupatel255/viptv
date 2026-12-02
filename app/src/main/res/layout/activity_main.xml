@@ -711,7 +711,7 @@
         android:id="@+id/flSettingsOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FF070B16"
+        android:background="@drawable/bg_glass_menu_backdrop"
         android:clickable="true"
         android:focusable="false"
         android:visibility="gone">
@@ -848,7 +848,7 @@
                             android:focusable="true"
                             android:text="Auto / Fit"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -896,7 +896,7 @@
                             android:focusable="true"
                             android:text="Auto (Adaptive)"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -955,7 +955,7 @@
                             android:focusable="true"
                             android:text="Ultra-Fast (&lt; 300ms)"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1062,7 +1062,7 @@
                             android:focusable="true"
                             android:text="Provider Order"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1158,7 +1158,7 @@
                             android:focusable="true"
                             android:text="📡 Manage Providers"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1206,7 +1206,7 @@
                             android:focusable="true"
                             android:text="🔄 Sync Now"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1265,7 +1265,7 @@
                             android:focusable="true"
                             android:text="⚡ Check Update"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1313,7 +1313,7 @@
                             android:focusable="true"
                             android:text="ℹ️ About App"
                             android:textAllCaps="false"
-                            android:textColor="@color/stb_cyan"
+                            android:textColor="@color/selector_glass_btn_text"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1334,7 +1334,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="VIPTV v1.0.9 • Developed by Ketu Tech"
+                    android:text="VIPTV v1.1.0 • Developed by Ketu Tech"
                     android:textColor="#9900E5FF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -1361,7 +1361,7 @@
         android:id="@+id/flProvidersOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FF070B16"
+        android:background="@drawable/bg_glass_menu_backdrop"
         android:clickable="true"
         android:focusable="false"
         android:visibility="gone">
@@ -1422,7 +1422,7 @@
                     android:nextFocusUp="@+id/btnAddProvider"
                     android:text="＋ Add New Provider"
                     android:textAllCaps="false"
-                    android:textColor="@color/stb_cyan"
+                    android:textColor="@color/selector_glass_btn_text"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -1487,7 +1487,7 @@
         android:id="@+id/flCategoriesOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FF070B16"
+        android:background="@drawable/bg_glass_menu_backdrop"
         android:clickable="true"
         android:focusable="false"
         android:visibility="gone">
@@ -1614,7 +1614,7 @@
         android:id="@+id/flAddEditProviderOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#E6000000"
+        android:background="#CC060A16"
         android:clickable="true"
         android:elevation="16dp"
         android:focusable="false"
@@ -1763,7 +1763,7 @@
                         android:nextFocusUp="@+id/rowProviderName"
                         android:text="📋 Paste"
                         android:textAllCaps="false"
-                        android:textColor="@color/stb_cyan"
+                        android:textColor="@color/selector_glass_btn_text"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -1827,7 +1827,7 @@
                         android:nextFocusUp="@+id/btnPasteM3uUrl"
                         android:text="📋 Paste"
                         android:textAllCaps="false"
-                        android:textColor="@color/stb_cyan"
+                        android:textColor="@color/selector_glass_btn_text"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -1869,7 +1869,7 @@
                         android:nextFocusUp="@+id/rowProviderEpg"
                         android:text="Save &amp; Sync"
                         android:textAllCaps="false"
-                        android:textColor="@color/stb_cyan"
+                        android:textColor="@color/selector_glass_btn_text"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -1885,7 +1885,7 @@
         android:id="@+id/flExitDialogOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#D9000000"
+        android:background="#A6060A16"
         android:clickable="true"
         android:focusable="false"
         android:visibility="gone">
@@ -1970,7 +1970,7 @@
         android:id="@+id/flUpdateDialogOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#D9000000"
+        android:background="#A6060A16"
         android:clickable="true"
         android:focusable="false"
         android:visibility="gone">
@@ -2139,7 +2139,7 @@
         android:id="@+id/flAboutOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FF070B16"
+        android:background="@drawable/bg_glass_menu_backdrop"
         android:clickable="true"
         android:focusable="false"
         android:visibility="gone">
@@ -2201,7 +2201,7 @@
                     android:id="@+id/tvAboutVersion"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="v1.0.9 (Official Release)"
+                    android:text="v1.1.0 (Official Release)"
                     android:textColor="@color/white"
                     android:textSize="14sp"
                     android:textStyle="bold" />

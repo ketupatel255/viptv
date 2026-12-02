@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Focused Channel State: Glowing cyan border with frosted glass fill -->
+    <!-- Focused Glass Card: Luminous cyan glow + frosted aqua tint -->
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="#5000E5FF" />
+            <solid android:color="#4D00B4D8" />
             <stroke
                 android:width="2dp"
                 android:color="#00E5FF" />
@@ -11,24 +11,24 @@
         </shape>
     </item>
 
-    <!-- Activated / Selected channel state -->
+    <!-- Activated / Selected Card State -->
     <item android:state_activated="true">
         <shape android:shape="rectangle">
-            <solid android:color="#350284C7" />
+            <solid android:color="#380284C7" />
             <stroke
                 android:width="1.5dp"
-                android:color="#0284C7" />
+                android:color="#38BDF8" />
             <corners android:radius="10dp" />
         </shape>
     </item>
 
-    <!-- Normal Channel Card State: Translucent Frosted Glass -->
+    <!-- Normal Card State: Translucent Sapphire Glass (Matches Guide Cards) -->
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#20FFFFFF" />
+            <solid android:color="#2612223C" />
             <stroke
                 android:width="1dp"
-                android:color="#25FFFFFF" />
+                android:color="#33FFFFFF" />
             <corners android:radius="10dp" />
         </shape>
     </item>

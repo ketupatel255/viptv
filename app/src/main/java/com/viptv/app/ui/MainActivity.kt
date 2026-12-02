@@ -247,6 +247,35 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.FOCUS_BLOCK_DESCENDANTS
             }
         }
+
+        // Hide bottom channel banner whenever any glass menu or dialog opens so it never bleeds through
+        if (activeTopOverlay != null && !isSplashShowing) {
+            handler.removeCallbacks(hideBannerRunnable)
+            binding.llBottomBanner.visibility = View.GONE
+        }
+
+        // Apply smooth frosted GPU blur on Android 12+ behind full-screen/modal menus
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val shouldBlurVideo = !isSplashShowing && (
+                isAboutOverlayShown ||
+                    isAddEditOverlayShown ||
+                    isCategoriesOverlayShown ||
+                    isProvidersOverlayShown ||
+                    isUpdateDialogShown ||
+                    isExitDialogShown ||
+                    isSettingsDialogShown
+                )
+            val effect = if (shouldBlurVideo) {
+                android.graphics.RenderEffect.createBlurEffect(
+                    22f,
+                    22f,
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+            } else {
+                null
+            }
+            binding.playerView.setRenderEffect(effect)
+        }
     }
 
     private fun showSoftKeyboard(target: View) {
@@ -616,7 +645,11 @@ class MainActivity : AppCompatActivity() {
 
         val bootEnabled = repository.isAutoBootEnabled()
         binding.btnSettingAutoBoot.text = if (bootEnabled) "ENABLED" else "DISABLED"
-        binding.btnSettingAutoBoot.setTextColor(getColor(if (bootEnabled) R.color.stb_cyan else R.color.stb_text_secondary))
+        if (bootEnabled) {
+            binding.btnSettingAutoBoot.setTextColor(getColorStateList(R.color.selector_glass_btn_text))
+        } else {
+            binding.btnSettingAutoBoot.setTextColor(getColor(R.color.stb_text_primary))
+        }
 
         val sortNames = arrayOf(
             "Provider Order",
@@ -647,6 +680,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAboutDialog() {
         isAboutOverlayShown = true
+        if (isSettingsDialogShown) {
+            binding.flSettingsOverlay.visibility = View.GONE
+        }
         syncFocusIsolation()
         val (vName, _) = updateManager.getCurrentAppVersion()
         binding.tvAboutVersion.text = "v$vName (Official Release)"
@@ -671,6 +707,10 @@ class MainActivity : AppCompatActivity() {
                 binding.flAboutOverlay.visibility = View.GONE
             }
             .start()
+        if (isSettingsDialogShown) {
+            binding.flSettingsOverlay.alpha = 1f
+            binding.flSettingsOverlay.visibility = View.VISIBLE
+        }
         binding.btnSettingAbout.requestFocus()
     }
 

@@ -78,13 +78,18 @@ class ProviderAdapter(
                 binding.tvProviderStatusPill.setTextColor(Color.parseColor("#00E676"))
                 binding.tvProviderStatusPill.setBackgroundColor(Color.parseColor("#2E00E676"))
                 binding.btnToggleProvider.text = "ENABLED"
-                binding.btnToggleProvider.setTextColor(Color.parseColor("#00E5FF"))
+                binding.btnToggleProvider.setTextColor(
+                    androidx.core.content.ContextCompat.getColorStateList(
+                        binding.root.context,
+                        com.viptv.app.R.color.selector_glass_btn_text
+                    )
+                )
             } else {
                 binding.tvProviderStatusPill.text = "○ DISABLED"
                 binding.tvProviderStatusPill.setTextColor(Color.parseColor("#757575"))
                 binding.tvProviderStatusPill.setBackgroundColor(Color.parseColor("#2E757575"))
                 binding.btnToggleProvider.text = "DISABLED"
-                binding.btnToggleProvider.setTextColor(Color.parseColor("#9E9E9E"))
+                binding.btnToggleProvider.setTextColor(Color.parseColor("#E2E8F0"))
             }
 
             binding.btnToggleProvider.setOnClickListener {

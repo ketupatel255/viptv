@@ -1,8 +1,8 @@
 {
-  "versionCode": 10,
-  "versionName": "1.0.9",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.0.9.apk",
+  "versionCode": 11,
+  "versionName": "1.1.0",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.1.0.apk",
   "releaseDate": "2026-12-03",
-  "releaseNotes": "• Sticky Category selection in Quick Guide: choosing All keeps Guide in All and zapping goes channel-by-channel across all channels\n• Category-Locked CH+/CH- Zapping: selecting a specific category (e.g. News, Sports, Favorites) locks UP/DOWN & Guide to channels inside that category only\n• Persists active selected category across app restarts",
+  "releaseNotes": "• Unified Frosted Glass Menu Theme matching the transparent Guide across Settings, Playlists & Providers, Manage Categories, Add/Edit Provider, Exit, Update, and About\n• Live background video visibility & smooth Android 12+ RenderEffect frosted blur behind menus\n• Upgraded button focus contrast with glowing cyan borders and crisp white focus labels",
   "mandatory": false
 }
