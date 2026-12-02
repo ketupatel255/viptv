@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -76,7 +75,6 @@ class TVPlayerManager(private val context: Context) {
     private var currentChannel: Channel? = null
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var retryJob: Job? = null
-    private var resolveJob: Job? = null
     private var retryCount = 0
     private val maxRetries = 3
     private var hasRefreshedTokenForTune = false
@@ -88,13 +86,7 @@ class TVPlayerManager(private val context: Context) {
         tokenRefreshHandler = handler
     }
 
-    // Active auth tokens for Jio, Hotstar, and custom IPTV streams
-    @Volatile
-    private var activeHdneaToken: String? = null
-
-    @Volatile
-    private var activeHdntlToken: String? = null
-
+    // Active channel cookie and custom headers parsed from M3U directives / stream URL
     @Volatile
     private var activeChannelCookie: String? = null
 
@@ -111,91 +103,50 @@ class TVPlayerManager(private val context: Context) {
 
     private val cookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val now = System.currentTimeMillis()
             val list = cookieStore.getOrPut(url.host) { CopyOnWriteArrayList() }
             for (c in cookies) {
-                list.removeAll { it.name == c.name }
-                list.add(c)
-            }
-            cookies.firstOrNull { it.name == "__hdnea__" }?.let {
-                activeHdneaToken = it.value
-                Log.d(TAG, "Saved __hdnea__ cookie from ${url.host}")
-            }
-            cookies.firstOrNull { it.name == "hdntl" }?.let {
-                activeHdntlToken = it.value
-                Log.d(TAG, "Saved hdntl cookie from ${url.host}")
+                list.removeAll { it.name == c.name && it.path == c.path }
+                if (c.expiresAt > now) {
+                    list.add(c)
+                }
             }
         }
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
-            val list = mutableListOf<Cookie>()
-            cookieStore[url.host]?.let { list.addAll(it) }
-            val host = url.host.lowercase(java.util.Locale.US)
-
-            val hdnea = activeHdneaToken
-            if (!hdnea.isNullOrEmpty() && (host.contains("jio.com") || url.encodedPath.contains("bpk-tv"))) {
-                val pureToken = if (hdnea.startsWith("__hdnea__=")) hdnea.substringAfter("__hdnea__=") else hdnea
-                if (list.none { it.name == "__hdnea__" }) {
-                    try {
-                        list.add(Cookie.Builder().domain(url.host).name("__hdnea__").value(pureToken).path("/").build())
-                    } catch (_: Exception) {}
+            val now = System.currentTimeMillis()
+            val result = mutableListOf<Cookie>()
+            val seenNames = mutableSetOf<String>()
+            // Prefer exact host cookies first, then matching domain cookies
+            val hostCookies = cookieStore[url.host]
+            if (hostCookies != null) {
+                for (c in hostCookies) {
+                    if (c.expiresAt > now && c.matches(url) && seenNames.add(c.name)) {
+                        result.add(c)
+                    }
                 }
             }
-
-            val hdntl = activeHdntlToken
-            if (!hdntl.isNullOrEmpty() && (host.contains("hotstar.com") || host.contains("startv") || host.contains("akamai"))) {
-                val pureToken = if (hdntl.startsWith("hdntl=")) hdntl.substringAfter("hdntl=") else hdntl
-                if (list.none { it.name == "hdntl" }) {
-                    try {
-                        list.add(Cookie.Builder().domain(url.host).name("hdntl").value(pureToken).path("/").build())
-                    } catch (_: Exception) {}
+            for ((host, cookies) in cookieStore) {
+                if (host == url.host) continue
+                for (c in cookies) {
+                    if (c.expiresAt > now && c.matches(url) && seenNames.add(c.name)) {
+                        result.add(c)
+                    }
                 }
             }
-
-            return list
+            return result
         }
     }
 
-    // Interceptor to inject cookies, headers, and dynamic query tokens into all chunk / manifest requests
+    // Generic interceptor to propagate M3U channel cookies and custom headers across manifest / segment requests
     private val authAndCookieInterceptor = okhttp3.Interceptor { chain ->
         var request = chain.request()
-
-        // 1. Capture dynamic tokens from query parameters
-        request.url.queryParameter("__hdnea__")?.let {
-            activeHdneaToken = it
-        }
-        request.url.queryParameter("hdntl")?.let {
-            activeHdntlToken = it
-        }
-
-        val host = request.url.host.lowercase(java.util.Locale.US)
-        val path = request.url.encodedPath
-        val isJio = host.contains("jio.com") || path.contains("bpk-tv")
-        val isHotstar = host.contains("hotstar.com") || host.contains("startv") || host.contains("akamaized")
-
         val reqBuilder = request.newBuilder()
         var modified = false
 
-        // 2. Build and inject Cookie header
+        // 1. Inject channel cookie parts from M3U headers if not already present on the request
         val existingCookie = request.header("Cookie") ?: ""
         val cookieParts = mutableListOf<String>()
-
-        val hdnea = activeHdneaToken
-        if (isJio && !hdnea.isNullOrEmpty() && !existingCookie.contains("__hdnea__")) {
-            val pure = if (hdnea.startsWith("__hdnea__=")) hdnea.substringAfter("__hdnea__=") else hdnea
-            cookieParts.add("__hdnea__=$pure")
-            if (request.url.queryParameter("__hdnea__") == null) {
-                reqBuilder.url(request.url.newBuilder().addQueryParameter("__hdnea__", pure).build())
-            }
-        }
-
-        val hdntl = activeHdntlToken
-        if ((isHotstar || !hdntl.isNullOrEmpty()) && !hdntl.isNullOrEmpty() && !existingCookie.contains("hdntl=")) {
-            val pure = if (hdntl.startsWith("hdntl=")) hdntl.substringAfter("hdntl=") else hdntl
-            cookieParts.add("hdntl=$pure")
-            if (request.url.queryParameter("hdntl") == null) {
-                reqBuilder.url(request.url.newBuilder().addQueryParameter("hdntl", pure).build())
-            }
-        }
 
         val chanCookie = activeChannelCookie
         if (!chanCookie.isNullOrEmpty()) {
@@ -217,7 +168,7 @@ class TVPlayerManager(private val context: Context) {
             modified = true
         }
 
-        // 3. Inject any custom headers (e.g. Referer, Origin)
+        // 2. Inject any custom headers (e.g. Referer, Origin)
         for ((k, v) in activeCustomHeaders) {
             if (request.header(k) == null) {
                 reqBuilder.header(k, v)
@@ -229,30 +180,7 @@ class TVPlayerManager(private val context: Context) {
             request = reqBuilder.build()
         }
 
-        val response = chain.proceed(request)
-
-        // 4. Capture tokens from Location redirects
-        val loc = response.header("Location")
-        if (!loc.isNullOrEmpty()) {
-            if (loc.contains("__hdnea__=")) {
-                Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value?.let { activeHdneaToken = it }
-            }
-            if (loc.contains("hdntl=")) {
-                Regex("hdntl=([^&\\s]+)").find(loc)?.groups?.get(1)?.value?.let { activeHdntlToken = it }
-            }
-        }
-
-        // 5. Capture tokens from Set-Cookie headers
-        response.headers("Set-Cookie").forEach { cookieStr ->
-            if (cookieStr.contains("__hdnea__=")) {
-                Regex("__hdnea__=([^;\\s]+)").find(cookieStr)?.groups?.get(1)?.value?.let { activeHdneaToken = it }
-            }
-            if (cookieStr.contains("hdntl=")) {
-                Regex("hdntl=([^;\\s]+)").find(cookieStr)?.groups?.get(1)?.value?.let { activeHdntlToken = it }
-            }
-        }
-
-        response
+        chain.proceed(request)
     }
 
     // Shared OkHttpClient with connection pooling to eliminate TLS handshake latency across channels
@@ -267,15 +195,6 @@ class TVPlayerManager(private val context: Context) {
         .addNetworkInterceptor(authAndCookieInterceptor)
         .followRedirects(true)
         .followSslRedirects(true)
-        .build()
-
-    // Client without auto-redirects for fast HEAD resolution
-    private val directClient = OkHttpClient.Builder()
-        .dns(PlayerIPv4FirstDns)
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
         .build()
 
     // Player state observables for UI
@@ -349,7 +268,6 @@ class TVPlayerManager(private val context: Context) {
         currentBufferMode = mode
         val ch = currentChannel
         val wasPlaying = exoPlayer?.isPlaying == true
-        resolveJob?.cancel()
         retryJob?.cancel()
         exoPlayer?.stop()
         exoPlayer?.release()
@@ -501,21 +419,6 @@ class TVPlayerManager(private val context: Context) {
             }
         }
 
-        // Also check if query params contain hdntl or __hdnea__
-        try {
-            val parsed = Uri.parse(url)
-            parsed.getQueryParameter("hdntl")?.let {
-                if (cookie == null || !cookie.contains("hdntl=")) {
-                    cookie = if (cookie.isNullOrEmpty()) "hdntl=$it" else "$cookie; hdntl=$it"
-                }
-            }
-            parsed.getQueryParameter("__hdnea__")?.let {
-                if (cookie == null || !cookie.contains("__hdnea__=")) {
-                    cookie = if (cookie.isNullOrEmpty()) "__hdnea__=$it" else "$cookie; __hdnea__=$it"
-                }
-            }
-        } catch (_: Exception) {}
-
         return ParsedStreamInfo(cleanUrl = url, cookie = cookie, headers = headers)
     }
 
@@ -530,74 +433,14 @@ class TVPlayerManager(private val context: Context) {
             _videoInfo.value = VideoInfo()
         }
 
-        resolveJob?.cancel()
-
         val streamInfo = parseStreamUrlAndHeaders(channel.streamUrl)
 
-        // Reset and populate active tokens & cookies for the interceptor
-        activeHdneaToken = null
-        activeHdntlToken = null
+        // Populate active cookies and headers from the M3U stream entry
         activeChannelCookie = streamInfo.cookie
         activeCustomHeaders.clear()
         activeCustomHeaders.putAll(streamInfo.headers)
 
-        // Capture tokens from clean URL if present
-        try {
-            val parsed = Uri.parse(streamInfo.cleanUrl)
-            parsed.getQueryParameter("hdntl")?.let { activeHdntlToken = it }
-            parsed.getQueryParameter("__hdnea__")?.let { activeHdneaToken = it }
-        } catch (_: Exception) {}
-
-        // Also capture tokens from activeChannelCookie if not already in URL
-        if (activeHdntlToken == null && !activeChannelCookie.isNullOrEmpty()) {
-            Regex("hdntl=([^;\\s]+)").find(activeChannelCookie!!)?.groups?.get(1)?.value?.let {
-                activeHdntlToken = it
-            }
-        }
-        if (activeHdneaToken == null && !activeChannelCookie.isNullOrEmpty()) {
-            Regex("__hdnea__=([^;\\s]+)").find(activeChannelCookie!!)?.groups?.get(1)?.value?.let {
-                activeHdneaToken = it
-            }
-        }
-
-        val isRedirectSource = streamInfo.cleanUrl.contains("alex4528.site")
-
-        if (isRedirectSource) {
-            resolveJob = scope.launch(Dispatchers.IO) {
-                var targetStreamUrl = streamInfo.cleanUrl
-                val userAgent = resolveUserAgent(channel.userAgent, streamInfo.headers["User-Agent"])
-
-                // Resolve redirect upfront when needed
-                try {
-                    val reqBuilder = Request.Builder()
-                        .url(targetStreamUrl)
-                        .head()
-                        .header("User-Agent", userAgent)
-                    if (!streamInfo.cookie.isNullOrEmpty()) {
-                        reqBuilder.header("Cookie", streamInfo.cookie)
-                    }
-                    directClient.newCall(reqBuilder.build()).execute().use { resp ->
-                        val loc = resp.header("Location")
-                        if (!loc.isNullOrEmpty()) {
-                            targetStreamUrl = loc
-                            val token = Regex("__hdnea__=([^&\\s]+)").find(loc)?.groups?.get(1)?.value
-                            if (!token.isNullOrEmpty()) {
-                                activeHdneaToken = token
-                                Log.d(TAG, "Resolved upfront stream URL to $loc and captured hdnea token")
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "HEAD resolve failed, will use direct URL: ${e.message}")
-                }
-
-                withContext(Dispatchers.Main) {
-                    executePlayback(channel, targetStreamUrl, null, streamInfo)
-                }
-            }
-        } else {
-            executePlayback(channel, streamInfo.cleanUrl, null, streamInfo)
-        }
+        executePlayback(channel, streamInfo.cleanUrl, null, streamInfo)
     }
 
     private fun resolveUserAgent(channelUa: String?, headerUa: String?): String {
@@ -992,7 +835,6 @@ class TVPlayerManager(private val context: Context) {
     }
 
     fun stop() {
-        resolveJob?.cancel()
         retryJob?.cancel()
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
@@ -1001,7 +843,6 @@ class TVPlayerManager(private val context: Context) {
     }
 
     fun release() {
-        resolveJob?.cancel()
         retryJob?.cancel()
         exoPlayer?.removeListener(playerListener)
         exoPlayer?.release()

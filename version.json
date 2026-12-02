@@ -1,8 +1,8 @@
 {
-  "versionCode": 13,
-  "versionName": "1.1.2",
-  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.1.2.apk",
+  "versionCode": 14,
+  "versionName": "1.1.3",
+  "apkUrl": "https://raw.githubusercontent.com/ketupatel255/viptv/main/VIPTV-v1.1.3.apk",
   "releaseDate": "2026-12-03",
-  "releaseNotes": "• Fixed jstar.m3u & Hotstar Akamai 403 Forbidden error by removing forced web Origin/Referer spoofing so Android Hotstar User-Agent & hdntl cookie streams play like OTT Navigator\n• Fixed trailing '&%7C=' pipe delimiter handling in M3U stream header splitting",
+  "releaseNotes": "• Removed hardcoded provider/domain/token checks from TVPlayerManager\n• Unified generic M3U header, RFC cookie matching, and redirect handling across all playlists",
   "mandatory": false
 }
