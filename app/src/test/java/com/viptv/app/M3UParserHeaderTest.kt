@@ -66,4 +66,29 @@ class M3UParserHeaderTest {
         assertEquals("clearkey", ch3.drmType)
         assertTrue(ch3.drmKey!!.contains(","))
     }
+
+    @Test
+    fun parsesJstarHotstarEntryWithoutCorruptingCookieOnEncodedPipe() {
+        val jstarSample = """
+            #EXTM3U
+
+            #EXTINF:-1 tvg-id="1260000002" group-title="Entertainment", Star Suvarna
+            #KODIPROP:inputstream.adaptive.license_type=clearkey
+            #KODIPROP:inputstream.adaptive.license_key=https://alex4528.site/jiohotstar/license?id=1260000002
+            #EXTVLCOPT:http-user-agent=Hotstar;in.startv.hotstar/25.02.24.8.11169 (Android/15)
+            #EXTVLCOPT:http-cookie=hdntl=exp=1796256014~acl=%2f*~hmac=abc
+            #KODIPROP:http-cookie=hdntl=exp=1796256014~acl=%2f*~hmac=abc
+            https://livetv.hotstar.com/mp1/gec-india-1540057075/index.mpd?hdntl=exp=1796256014~acl=%2f*~hmac=abc&|cookie=hdntl=exp=1796256014~acl=%2f*~hmac=abc&%7C=hdntl=exp=1796256014~acl=%2f*~hmac=abc
+        """.trimIndent()
+
+        val result = M3UParser.parsePlaylist(jstarSample.byteInputStream())
+        assertEquals(1, result.channels.size)
+        val ch = result.channels[0]
+        assertEquals("Hotstar;in.startv.hotstar/25.02.24.8.11169 (Android/15)", ch.userAgent)
+        assertEquals("https://alex4528.site/jiohotstar/license?id=1260000002", ch.drmLicenseUrl)
+
+        val pairs = M3UParser.splitHeaderPairs(ch.streamUrl.substringAfter("|")).toMap()
+        assertEquals("hdntl=exp=1796256014~acl=%2f*~hmac=abc", pairs["cookie"])
+        assertEquals("Hotstar;in.startv.hotstar/25.02.24.8.11169 (Android/15)", pairs["user-agent"])
+    }
 }

@@ -225,17 +225,6 @@ class TVPlayerManager(private val context: Context) {
             }
         }
 
-        if (isHotstar) {
-            if (request.header("Origin") == null) {
-                reqBuilder.header("Origin", "https://www.hotstar.com")
-                modified = true
-            }
-            if (request.header("Referer") == null) {
-                reqBuilder.header("Referer", "https://www.hotstar.com/")
-                modified = true
-            }
-        }
-
         if (modified) {
             request = reqBuilder.build()
         }
@@ -682,19 +671,6 @@ class TVPlayerManager(private val context: Context) {
         }
         for ((k, v) in streamInfo.headers) {
             defaultRequestProps[k] = v
-        }
-
-        val isHotstarHost = streamUri.host?.lowercase(java.util.Locale.US)?.let {
-            it.contains("hotstar.com") || it.contains("startv") || it.contains("akamaized")
-        } == true
-
-        if (isHotstarHost) {
-            if (!defaultRequestProps.containsKey("Origin")) {
-                defaultRequestProps["Origin"] = "https://www.hotstar.com"
-            }
-            if (!defaultRequestProps.containsKey("Referer")) {
-                defaultRequestProps["Referer"] = "https://www.hotstar.com/"
-            }
         }
 
         val dataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)

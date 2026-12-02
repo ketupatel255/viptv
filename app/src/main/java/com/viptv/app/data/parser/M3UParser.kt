@@ -30,7 +30,7 @@ object M3UParser {
     private val LICENSE_KEY_PATTERN = Pattern.compile("license_key\\s*=\\s*\"?([^\"\\r\\n]+)\"?", Pattern.CASE_INSENSITIVE)
 
     private val HEADER_PAIR_SPLIT_REGEX = Regex(
-        "&(?=(?i)(?:cookie|http-cookie|user-agent|http-user-agent|referer|referrer|http-referrer|http-referer|origin|http-origin|authorization|host|accept|range|content-type|x-[a-z0-9-]+|[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9-]+)=)"
+        "&(?=(?i)(?:cookie|http-cookie|user-agent|http-user-agent|referer|referrer|http-referrer|http-referer|origin|http-origin|authorization|host|accept|range|content-type|%7c|\\||x-[a-z0-9-]+|[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9-]+)=)"
     )
 
     /** Strip only matching outer quotes ("..." or '...') so inline JSON {"keys":[...]} stays intact. */
